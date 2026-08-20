@@ -7,3 +7,17 @@ CONF_UNIQUE_ID = "unique_id"
 
 DEFAULT_DAYS = 30
 MAX_DAYS = 365
+
+
+def as_cal_id_list(value):
+    """cal_id 값을 항상 리스트로 반환.
+
+    기존 버전(1.0.x)에서는 cal_id가 단일 문자열로 저장되어 있었고,
+    이번 버전부터는 여러 개를 선택할 수 있어 리스트로 저장된다.
+    두 형태 모두 안전하게 처리하기 위한 호환 헬퍼.
+    """
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value]
+    return list(value)

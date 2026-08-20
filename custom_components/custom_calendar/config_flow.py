@@ -4,7 +4,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 from .const import (
     DOMAIN, CONF_CAL_ID, CONF_SEARCH, CONF_OFFSET, 
-    CONF_DAYS, CONF_UNIQUE_ID, DEFAULT_DAYS, MAX_DAYS
+    CONF_DAYS, CONF_UNIQUE_ID, DEFAULT_DAYS, MAX_DAYS, as_cal_id_list
 )
 
 class CustomCalendarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -18,7 +18,7 @@ class CustomCalendarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         data_schema = vol.Schema({
             vol.Required(CONF_CAL_ID): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="calendar")
+                selector.EntitySelectorConfig(domain="calendar", multiple=True)
             ),
             vol.Required("name"): str,
             vol.Required(CONF_UNIQUE_ID): str,
@@ -58,10 +58,12 @@ class CustomCalendarOptionsFlowHandler(config_entries.OptionsFlow):
 
         # 기존 설정값(data)과 수정값(options) 병합 (self._entry 사용)
         options = {**self._entry.data, **self._entry.options}
+        # 1.0.x에서 넘어온 문자열 cal_id도 다중 선택 UI에 맞게 리스트로 변환
+        current_cal_ids = as_cal_id_list(options.get(CONF_CAL_ID))
 
         data_schema = vol.Schema({
-            vol.Required(CONF_CAL_ID, default=options.get(CONF_CAL_ID)): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="calendar")
+            vol.Required(CONF_CAL_ID, default=current_cal_ids): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="calendar", multiple=True)
             ),
             vol.Optional(CONF_SEARCH, default=options.get(CONF_SEARCH, "")): str,
             vol.Optional(CONF_OFFSET, default=options.get(CONF_OFFSET, "!!")): str,

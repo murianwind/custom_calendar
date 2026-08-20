@@ -8,7 +8,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util, slugify
 from .const import (
     DOMAIN, CONF_CAL_ID, CONF_SEARCH, CONF_OFFSET, 
-    CONF_DAYS, CONF_UNIQUE_ID, MAX_DAYS
+    CONF_DAYS, CONF_UNIQUE_ID, MAX_DAYS, as_cal_id_list
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -21,7 +21,9 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
 class FilteredCalendar(CalendarEntity):
     def __init__(self, hass, data, entry_id):
         self.hass = hass
-        self._parent_id = data[CONF_CAL_ID]
+        # 1.0.x는 cal_id가 문자열 하나였고, 이후 버전은 여러 개를 리스트로 저장한다.
+        # as_cal_id_list가 두 형태를 모두 리스트로 정규화해준다.
+        self._parent_ids = as_cal_id_list(data[CONF_CAL_ID])
         self._attr_name = data["name"]
         self._search = data.get(CONF_SEARCH, "").lower()
         self._offset_char = data.get(CONF_OFFSET, "!!")
@@ -43,7 +45,7 @@ class FilteredCalendar(CalendarEntity):
                 self.async_schedule_update_ha_state(True)
 
         self.async_on_remove(
-            async_track_state_change_event(self.hass, [self._parent_id], _async_state_changed)
+            async_track_state_change_event(self.hass, self._parent_ids, _async_state_changed)
         )
 
         # 2. 수동 서비스 대응: custom_calendar.refresh 서비스 호출 시 작동
@@ -92,17 +94,26 @@ class FilteredCalendar(CalendarEntity):
             parsed_dt = dt_util.as_local(parsed_dt)
         return parsed_dt
 
-    async def async_get_events(self, hass, start_date, end_date):
-        if self.hass.states.get(self._parent_id) is None: return []
-        try:
-            response = await self.hass.services.async_call(
-                "calendar", "get_events",
-                {"start_date_time": start_date.isoformat(), "end_date_time": end_date.isoformat()},
-                target={"entity_id": self._parent_id},
-                blocking=True, return_response=True,
-            )
-            raw_events = response.get(self._parent_id, {}).get("events", [])
-            matching_events = []
+    def _available_parent_ids(self):
+        """현재 HA에 존재하는(등록된) 원본 달력 엔티티만 반환."""
+        return [pid for pid in self._parent_ids if self.hass.states.get(pid) is not None]
+
+    async def _fetch_matching_events(self, start_date_time, end_date_time):
+        """하나 이상의 원본 달력에서 일정을 가져와 검색어로 필터링한 뒤 하나의 리스트로 합친다."""
+        available_ids = self._available_parent_ids()
+        if not available_ids:
+            return []
+
+        response = await self.hass.services.async_call(
+            "calendar", "get_events",
+            {"start_date_time": start_date_time, "end_date_time": end_date_time},
+            target={"entity_id": available_ids},
+            blocking=True, return_response=True,
+        )
+
+        matching_events = []
+        for parent_id in available_ids:
+            raw_events = response.get(parent_id, {}).get("events", [])
             for e in raw_events:
                 summary = e.get("summary", "")
                 if not self._search or self._search in summary.lower():
@@ -113,32 +124,19 @@ class FilteredCalendar(CalendarEntity):
                             summary=summary, start=e_start, end=e_end,
                             location=e.get("location"), description=e.get("description"),
                         ))
-            return matching_events
-        except Exception: return []
+        return matching_events
+
+    async def async_get_events(self, hass, start_date, end_date):
+        try:
+            return await self._fetch_matching_events(start_date.isoformat(), end_date.isoformat())
+        except Exception:
+            return []
 
     async def async_update(self):
-        if self.hass.states.get(self._parent_id) is None: return
         start = dt_util.now()
         end = start + timedelta(days=self._days)
         try:
-            response = await self.hass.services.async_call(
-                "calendar", "get_events",
-                {"start_date_time": start.isoformat(), "end_date_time": end.isoformat()},
-                target={"entity_id": self._parent_id},
-                blocking=True, return_response=True,
-            )
-            raw_events = response.get(self._parent_id, {}).get("events", [])
-            matching_events = []
-            for e in raw_events:
-                summary = e.get("summary", "")
-                if not self._search or self._search in summary.lower():
-                    e_start = self._parse_event_time(e.get("start"))
-                    e_end = self._parse_event_time(e.get("end"))
-                    if e_start and e_end:
-                        matching_events.append(CalendarEvent(
-                            summary=summary, start=e_start, end=e_end,
-                            location=e.get("location"), description=e.get("description"),
-                        ))
+            matching_events = await self._fetch_matching_events(start.isoformat(), end.isoformat())
             if not matching_events:
                 self._event, self._offset_reached = None, False
             else:
@@ -153,7 +151,7 @@ class FilteredCalendar(CalendarEntity):
             if "Sync from server has not completed" in str(e):
                 _LOGGER.debug(
                     "원본 달력(%s)이 아직 서버와 동기화 중입니다. 다음 주기에 다시 시도합니다.", 
-                    self._parent_id
+                    self._parent_ids
                 )
             else:
                 _LOGGER.error("Update failed: %s", e)
