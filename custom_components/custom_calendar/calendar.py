@@ -68,6 +68,16 @@ class FilteredCalendar(CalendarEntity):
     def event(self) -> CalendarEvent | None: return self._event
 
     @property
+    def available(self) -> bool:
+        """지정된 원본 달력이 하나도 남아있지 않을 때만 unavailable로 표시.
+
+        원본 달력이 일시적으로 unavailable/unknown 상태인 것은 정상 범위로 보고
+        available을 유지한다 (재동기화되면 자동 감지 로직이 갱신을 트리거함).
+        엔티티 자체가 삭제되어 존재하지 않는 경우에만 unavailable로 전환한다.
+        """
+        return bool(self._available_parent_ids())
+
+    @property
     def extra_state_attributes(self):
         if not self._event:
             return {"offset_reached": False, "friendly_name": self._attr_name}
@@ -129,7 +139,8 @@ class FilteredCalendar(CalendarEntity):
     async def async_get_events(self, hass, start_date, end_date):
         try:
             return await self._fetch_matching_events(start_date.isoformat(), end_date.isoformat())
-        except Exception:
+        except Exception as e:
+            _LOGGER.debug("%s: async_get_events 조회 실패, 빈 목록 반환: %s", self.entity_id, e)
             return []
 
     async def async_update(self):

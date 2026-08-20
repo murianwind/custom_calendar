@@ -16,6 +16,9 @@
     "error": {
       "range_exceeded": "범위는 1~{max_days}일 사이여야 합니다.",
       "no_calendars_found": "시스템에 등록된 달력 엔티티를 찾을 수 없습니다."
+    },
+    "abort": {
+      "already_configured": "동일한 고유 ID로 등록된 Custom Calendar 항목이 이미 존재합니다."
     }
   },
   "options": {

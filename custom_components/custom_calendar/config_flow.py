@@ -14,6 +14,9 @@ class CustomCalendarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input=None):
         errors = {}
         if user_input is not None:
+            # 동일한 고유 ID로 이미 등록된 항목이 있으면 중복 생성을 막는다.
+            await self.async_set_unique_id(user_input[CONF_UNIQUE_ID])
+            self._abort_if_unique_id_configured()
             return self.async_create_entry(title=user_input["name"], data=user_input)
 
         data_schema = vol.Schema({

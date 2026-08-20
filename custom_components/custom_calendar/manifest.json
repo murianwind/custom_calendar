@@ -5,7 +5,7 @@
   "config_flow": true,
   "dependencies": ["calendar"],
   "documentation": "https://github.com/murianwind/custom_calendar",
-  "iot_class": "local_push",
+  "iot_class": "local_polling",
   "issue_tracker": "https://github.com/murianwind/custom_calendar/issues",
-  "version": "1.1.0"
+  "version": "1.1.1"
 }

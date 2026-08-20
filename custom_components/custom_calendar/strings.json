@@ -16,6 +16,9 @@
     "error": {
       "range_exceeded": "Range must be between 1 and {max_days} days.",
       "no_calendars_found": "No calendar entities were found on this system."
+    },
+    "abort": {
+      "already_configured": "A Custom Calendar with this Unique ID is already configured."
     }
   },
   "options": {
