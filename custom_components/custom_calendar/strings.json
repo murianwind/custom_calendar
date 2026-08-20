@@ -1,0 +1,38 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up Custom Calendar",
+        "description": "Select the source calendars to filter. (Up to {max_days} days ahead)",
+        "data": {
+          "cal_id": "Source calendar(s) (multiple selectable)",
+          "name": "New calendar name",
+          "search": "Search keyword (only matching events are shown)",
+          "offset": "Offset marker (default: !! )",
+          "days": "Look-ahead range (days)"
+        }
+      }
+    },
+    "error": {
+      "range_exceeded": "Range must be between 1 and {max_days} days.",
+      "no_calendars_found": "No calendar entities were found on this system."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configure Custom Calendar",
+        "description": "Select the source calendars to filter. (Up to {max_days} days ahead)",
+        "data": {
+          "cal_id": "Source calendar(s) (multiple selectable)",
+          "search": "Search keyword (only matching events are shown)",
+          "offset": "Offset marker (default: !! )",
+          "days": "Look-ahead range (days)"
+        }
+      }
+    },
+    "error": {
+      "range_exceeded": "Range must be between 1 and {max_days} days."
+    }
+  }
+}
