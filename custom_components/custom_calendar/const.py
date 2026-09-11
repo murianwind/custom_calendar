@@ -7,6 +7,7 @@ CONF_UNIQUE_ID = "unique_id"
 
 DEFAULT_DAYS = 30
 MAX_DAYS = 365
+TODO_EVENT_DURATION_MINUTES = 30  # 마감 '시각'이 있는 할일 항목을 캘린더 이벤트로 만들 때의 길이
 
 
 def as_cal_id_list(value):

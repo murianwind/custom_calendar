@@ -21,7 +21,7 @@ class CustomCalendarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         data_schema = vol.Schema({
             vol.Required(CONF_CAL_ID): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="calendar", multiple=True)
+                selector.EntitySelectorConfig(domain=["calendar", "todo"], multiple=True)
             ),
             vol.Required("name"): str,
             vol.Required(CONF_UNIQUE_ID): str,
@@ -66,7 +66,7 @@ class CustomCalendarOptionsFlowHandler(config_entries.OptionsFlow):
 
         data_schema = vol.Schema({
             vol.Required(CONF_CAL_ID, default=current_cal_ids): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="calendar", multiple=True)
+                selector.EntitySelectorConfig(domain=["calendar", "todo"], multiple=True)
             ),
             vol.Optional(CONF_SEARCH, default=options.get(CONF_SEARCH, "")): str,
             vol.Optional(CONF_OFFSET, default=options.get(CONF_OFFSET, "!!")): str,

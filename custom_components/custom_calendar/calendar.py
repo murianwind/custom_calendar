@@ -8,7 +8,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util, slugify
 from .const import (
     DOMAIN, CONF_CAL_ID, CONF_SEARCH, CONF_OFFSET, 
-    CONF_DAYS, CONF_UNIQUE_ID, MAX_DAYS, as_cal_id_list
+    CONF_DAYS, CONF_UNIQUE_ID, MAX_DAYS, TODO_EVENT_DURATION_MINUTES, as_cal_id_list
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -105,36 +105,96 @@ class FilteredCalendar(CalendarEntity):
         return parsed_dt
 
     def _available_parent_ids(self):
-        """현재 HA에 존재하는(등록된) 원본 달력 엔티티만 반환."""
+        """현재 HA에 존재하는(등록된) 원본 엔티티만 반환 (달력/할일목록 공통)."""
         return [pid for pid in self._parent_ids if self.hass.states.get(pid) is not None]
 
-    async def _fetch_matching_events(self, start_date_time, end_date_time):
-        """하나 이상의 원본 달력에서 일정을 가져와 검색어로 필터링한 뒤 하나의 리스트로 합친다."""
-        available_ids = self._available_parent_ids()
-        if not available_ids:
+    @staticmethod
+    def _domain(entity_id):
+        return entity_id.split(".", 1)[0]
+
+    def _matches_search(self, summary):
+        return not self._search or self._search in summary.lower()
+
+    async def _fetch_calendar_events(self, calendar_ids, start_date_time, end_date_time):
+        """calendar.* 원본에서 검색어에 맞는 일정을 CalendarEvent 리스트로 가져온다."""
+        if not calendar_ids:
             return []
 
         response = await self.hass.services.async_call(
             "calendar", "get_events",
             {"start_date_time": start_date_time, "end_date_time": end_date_time},
-            target={"entity_id": available_ids},
+            target={"entity_id": calendar_ids},
             blocking=True, return_response=True,
         )
 
-        matching_events = []
-        for parent_id in available_ids:
+        events = []
+        for parent_id in calendar_ids:
             raw_events = response.get(parent_id, {}).get("events", [])
             for e in raw_events:
                 summary = e.get("summary", "")
-                if not self._search or self._search in summary.lower():
+                if self._matches_search(summary):
                     e_start = self._parse_event_time(e.get("start"))
                     e_end = self._parse_event_time(e.get("end"))
                     if e_start and e_end:
-                        matching_events.append(CalendarEvent(
+                        events.append(CalendarEvent(
                             summary=summary, start=e_start, end=e_end,
                             location=e.get("location"), description=e.get("description"),
                         ))
-        return matching_events
+        return events
+
+    async def _fetch_todo_events(self, todo_ids):
+        """todo.* 원본에서 검색어에 맞고 마감일이 있는 항목만 CalendarEvent 리스트로 변환한다.
+
+        - 마감일이 없는 항목은 캘린더에 표시할 시작 시각이 없으므로 제외한다
+          (목록 전체가 아니라 항목 단위로 마감일 유무를 판단한다).
+        - 완료(completed) 항목도 함께 가져오되, 제목 앞에 완료 표시를 붙인다.
+        """
+        if not todo_ids:
+            return []
+
+        response = await self.hass.services.async_call(
+            "todo", "get_items",
+            {"status": ["needs_action", "completed"]},
+            target={"entity_id": todo_ids},
+            blocking=True, return_response=True,
+        )
+
+        events = []
+        for parent_id in todo_ids:
+            raw_items = response.get(parent_id, {}).get("items", [])
+            for item in raw_items:
+                due = item.get("due")
+                if not due:
+                    continue  # 마감일 없는 항목은 캘린더 이벤트로 만들 수 없어 건너뜀
+                summary = item.get("summary", "")
+                if not self._matches_search(summary):
+                    continue
+                item_start = self._parse_event_time(due)
+                if not item_start:
+                    continue
+                if isinstance(item_start, datetime):
+                    item_end = item_start + timedelta(minutes=TODO_EVENT_DURATION_MINUTES)
+                else:
+                    item_end = item_start + timedelta(days=1)  # 종일 이벤트 (마감 시각 없음)
+                display_summary = f"✅ {summary}" if item.get("status") == "completed" else summary
+                events.append(CalendarEvent(
+                    summary=display_summary, start=item_start, end=item_end,
+                    location=None, description=item.get("description"),
+                ))
+        return events
+
+    async def _fetch_matching_events(self, start_date_time, end_date_time):
+        """지정된 원본(달력+할일목록) 전체에서 검색어에 맞는 항목을 하나의 목록으로 합친다."""
+        available_ids = self._available_parent_ids()
+        if not available_ids:
+            return []
+
+        calendar_ids = [pid for pid in available_ids if self._domain(pid) == "calendar"]
+        todo_ids = [pid for pid in available_ids if self._domain(pid) == "todo"]
+
+        calendar_events = await self._fetch_calendar_events(calendar_ids, start_date_time, end_date_time)
+        todo_events = await self._fetch_todo_events(todo_ids)
+        return calendar_events + todo_events
 
     async def async_get_events(self, hass, start_date, end_date):
         try:

@@ -3,9 +3,9 @@
     "step": {
       "user": {
         "title": "Set up Custom Calendar",
-        "description": "Select the source calendars to filter. (Up to {max_days} days ahead)",
+        "description": "Select the source(s) to filter — calendars or to-do lists. (Up to {max_days} days ahead)",
         "data": {
-          "cal_id": "Source calendar(s) (multiple selectable)",
+          "cal_id": "Source(s) — calendars or to-do lists (multiple selectable)",
           "name": "New calendar name",
           "search": "Search keyword (only matching events are shown)",
           "offset": "Offset marker (default: !! )",
@@ -25,9 +25,9 @@
     "step": {
       "init": {
         "title": "Configure Custom Calendar",
-        "description": "Select the source calendars to filter. (Up to {max_days} days ahead)",
+        "description": "Select the source(s) to filter — calendars or to-do lists. (Up to {max_days} days ahead)",
         "data": {
-          "cal_id": "Source calendar(s) (multiple selectable)",
+          "cal_id": "Source(s) — calendars or to-do lists (multiple selectable)",
           "search": "Search keyword (only matching events are shown)",
           "offset": "Offset marker (default: !! )",
           "days": "Look-ahead range (days)"

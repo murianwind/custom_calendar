@@ -3,9 +3,9 @@
     "step": {
       "user": {
         "title": "Custom Calendar 설정",
-        "description": "필터링할 원본 달력을 선택하세요. (최대 {max_days}일 범위)",
+        "description": "필터링할 원본(달력 또는 할일 목록)을 선택하세요. (최대 {max_days}일 범위)",
         "data": {
-          "cal_id": "원본 달력 선택 (여러 개 선택 가능)",
+          "cal_id": "원본 선택 (달력/할일 목록, 여러 개 선택 가능)",
           "name": "새 달력 이름",
           "search": "검색어 (포함된 일정만 표시)",
           "offset": "오프셋 구분자 (기본: !! )",
@@ -25,9 +25,9 @@
     "step": {
       "init": {
         "title": "Custom Calendar 구성",
-        "description": "필터링할 원본 달력을 선택하세요. (최대 {max_days}일 범위)",
+        "description": "필터링할 원본(달력 또는 할일 목록)을 선택하세요. (최대 {max_days}일 범위)",
         "data": {
-          "cal_id": "원본 달력 선택 (여러 개 선택 가능)",
+          "cal_id": "원본 선택 (달력/할일 목록, 여러 개 선택 가능)",
           "search": "검색어 (포함된 일정만 표시)",
           "offset": "오프셋 구분자 (기본: !! )",
           "days": "미래 보기 범위 (일)"
