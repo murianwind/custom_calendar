@@ -89,7 +89,7 @@ class FilteredCalendar(CalendarEntity):
         available을 유지한다 (재동기화되면 자동 감지 로직이 갱신을 트리거함).
         엔티티 자체가 삭제되어 존재하지 않는 경우에만 unavailable로 전환한다.
         """
-        return bool(self._available_parent_ids())
+        return bool(self._existing_parent_states())
 
     @property
     def extra_state_attributes(self):
@@ -118,9 +118,10 @@ class FilteredCalendar(CalendarEntity):
             parsed_dt = dt_util.as_local(parsed_dt)
         return parsed_dt
 
-    def _available_parent_ids(self):
-        """현재 HA에 존재하는(등록된) 원본 엔티티만 반환 (달력/할일목록 공통)."""
-        return [pid for pid in self._parent_ids if self.hass.states.get(pid) is not None]
+    def _existing_parent_states(self):
+        """현재 HA에 존재하는(등록된) 원본의 (엔티티 ID, 상태) 목록 (달력/할일목록 공통)."""
+        states = ((pid, self.hass.states.get(pid)) for pid in self._parent_ids)
+        return [(pid, state) for pid, state in states if state is not None]
 
     @staticmethod
     def _domain(entity_id):
@@ -194,7 +195,7 @@ class FilteredCalendar(CalendarEntity):
         return await self._fetch_calendar_events(parent_id, start_date_time, end_date_time)
 
     def _report_source_failure(self, parent_id, err):
-        """원본 조회 실패를 기록한다. 동기화 미완료는 debug, 그 밖의 실패는 복구 전까지 한 번만 경고."""
+        """정기 갱신의 원본 실패를 기록한다. 동기화 미완료는 debug, 그 밖의 실패는 복구 전까지 한 번만 경고."""
         if SYNC_NOT_COMPLETED in str(err):
             _LOGGER.debug("%s: 원본(%s)이 아직 서버와 동기화 중이라 이번에는 건너뜁니다.", self.entity_id, parent_id)
         elif parent_id in self._warned_sources:
@@ -208,20 +209,26 @@ class FilteredCalendar(CalendarEntity):
             self._warned_sources.discard(parent_id)
             _LOGGER.info("%s: 원본(%s) 조회가 다시 성공합니다.", self.entity_id, parent_id)
 
+    def _report_source_health(self, fetched, errors):
+        """정기 갱신 결과로 원본별 실패·복구를 기록한다 (unavailable/unknown은 기록하지 않음)."""
+        for parent_id, err in errors.items():
+            if err is not None:
+                self._report_source_failure(parent_id, err)
+        for parent_id in fetched:
+            self._report_source_recovered(parent_id)
+
     async def _collect_source_events(self, start_date_time, end_date_time):
-        """원본들을 동시에 조회해 (원본별 항목, 실패한 원본 목록)을 돌려준다.
+        """원본들을 동시에 조회해 (원본별 항목, 원본별 조회 오류)를 돌려준다.
 
         - HA에 없는 원본은 실패로 보지 않고 건너뛴다.
-        - unavailable/unknown 원본은 조회하지 않고 실패로 본다.
+        - unavailable/unknown 원본은 조회하지 않고, 오류 값 None으로 실패에 넣는다.
         - 조회 예외는 그 원본 하나의 실패로만 처리해 나머지 원본을 막지 않는다.
+        기록(로그)은 하지 않는다. 정기 갱신과 달력 화면이 각자 다르게 기록한다.
         """
-        to_query, failed = [], []
-        for parent_id in self._parent_ids:
-            state = self.hass.states.get(parent_id)
-            if state is None:
-                continue
+        to_query, errors = [], {}
+        for parent_id, state in self._existing_parent_states():
             if state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
-                failed.append(parent_id)
+                errors[parent_id] = None
             else:
                 to_query.append(parent_id)
 
@@ -233,12 +240,10 @@ class FilteredCalendar(CalendarEntity):
         fetched = {}
         for parent_id, result in zip(to_query, results):
             if isinstance(result, BaseException):
-                self._report_source_failure(parent_id, result)
-                failed.append(parent_id)
+                errors[parent_id] = result
             else:
                 fetched[parent_id] = result
-                self._report_source_recovered(parent_id)
-        return fetched, failed
+        return fetched, errors
 
     def _previous_events_of(self, parent_ids, now):
         """실패한 원본들이 마지막으로 준 항목 중 아직 끝나지 않은 것."""
@@ -250,17 +255,33 @@ class FilteredCalendar(CalendarEntity):
         ]
 
     async def async_get_events(self, hass, start_date, end_date):
-        # 달력 화면은 요청 기간이 매번 달라 직전 값을 쓰지 않고 정상 원본의 항목만 보여 준다.
-        fetched, _failed = await self._collect_source_events(start_date.isoformat(), end_date.isoformat())
+        """달력 화면용 조회. 정상 원본의 항목만 보여 준다.
+
+        요청 기간이 매번 달라 직전 값을 쓰지 않고, 정기 갱신의 경고 상태도 바꾸지 않는다.
+        """
+        fetched, errors = await self._collect_source_events(start_date.isoformat(), end_date.isoformat())
+        for parent_id, err in errors.items():
+            if err is not None:
+                _LOGGER.debug("%s: 달력 화면 조회에서 원본(%s)을 건너뜁니다: %s", self.entity_id, parent_id, err)
         return [ev for events in fetched.values() for ev in events]
 
     async def async_update(self):
+        """현재 일정(가장 이른 항목)을 정한다.
+
+        - 실패한 원본은 마지막으로 받은 항목 중 끝나지 않은 것을 대신 쓴다(동기화 중 깜빡임 방지).
+          직전 항목은 메모리에만 있어 HA 재시작 뒤에는 원본이 한 번 성공해야 생긴다.
+        - 새로 받은 항목도 직전 항목도 없이 실패만 있으면 이전 일정을 그대로 둔다.
+        - 한 원본이라도 성공하면 그 결과로 정한다. 모두 끝났거나 비어 있으면 현재 일정을 비운다.
+        - 원본 조회 예외는 원본별로 처리한다. 그 밖의 예상하지 못한 예외는 HA의 기본 업데이트
+          오류 처리(로그 기록, 이전 상태 유지)에 맡긴다.
+        """
         start = dt_util.now()
         end = start + timedelta(days=self._days)
-        fetched, failed = await self._collect_source_events(start.isoformat(), end.isoformat())
+        fetched, errors = await self._collect_source_events(start.isoformat(), end.isoformat())
+        self._report_source_health(fetched, errors)
 
+        failed = list(errors)
         if failed and not fetched and not any(pid in self._last_source_events for pid in failed):
-            # 새로 받은 항목도, 실패한 원본의 직전 항목도 없으면 깜빡임을 막기 위해 이전 일정을 그대로 둔다.
             _LOGGER.debug(
                 "%s: 조회할 수 있는 원본이 없어 이전 일정을 유지합니다. 다음 주기에 다시 시도합니다.",
                 self.entity_id,
