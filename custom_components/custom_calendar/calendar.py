@@ -323,5 +323,5 @@ class FilteredCalendar(CalendarEntity):
         try:
             offset = timedelta(minutes=int(digits))
             return dt_util.now() >= _as_local_datetime(start_time) - offset
-        except OverflowError:  # 표현할 수 없을 만큼 큰 분
+        except (ValueError, OverflowError):  # int()가 못 읽는 긴 자릿수, 표현할 수 없을 만큼 큰 분
             return False

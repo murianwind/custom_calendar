@@ -35,9 +35,10 @@ async def entity(hass: HomeAssistant, sources, freezer):
         ("회의 !!99999999999999", 10, False),  # 표현할 수 없을 만큼 큰 분
         ("회의 !!²", 10, False),    # 숫자처럼 보이지만 int()가 못 읽는 문자
         ("회의 !!３０", 30, True),  # 전각 숫자도 10진수로 읽음
+        ("회의 !!" + "9" * 5000, 10, False),  # int()가 거부하는 긴 자릿수
     ],
     ids=["정확히 30분 전", "31분 전", "시작 시각", "표시 없음", "분 없음", "숫자 뒤 문자",
-         "너무 큰 분", "위첨자 숫자", "전각 숫자"],
+         "너무 큰 분", "위첨자 숫자", "전각 숫자", "아주 긴 자릿수"],
 )
 async def test_offset_reached_by_minutes_before_start(
     entity, summary, minutes_until_start, expected
