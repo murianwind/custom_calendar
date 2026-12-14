@@ -9,6 +9,10 @@ DEFAULT_DAYS = 30
 MAX_DAYS = 365
 TODO_EVENT_DURATION_MINUTES = 30  # 마감 '시각'이 있는 할일 항목을 캘린더 이벤트로 만들 때의 길이
 
+# custom_calendar.refresh 서비스가 보내고 모든 엔티티가 듣는 갱신 신호.
+# 보내는 쪽(__init__.py)과 듣는 쪽(calendar.py)이 이 정의 하나를 함께 쓴다.
+SIGNAL_REFRESH = f"{DOMAIN}_refresh"
+
 
 def as_cal_id_list(value):
     """cal_id 값을 항상 리스트로 반환.

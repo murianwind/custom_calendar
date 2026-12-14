@@ -1,0 +1,55 @@
+"""Feature: 일정 제목의 오프셋 표시로 미리 알림 시점 판단
+
+  제목에 오프셋 문자(기본 "!!")와 분을 적으면(예: "회의 !!30"),
+  시작 30분 전부터 offset_reached가 켜진다.
+"""
+from datetime import date, datetime, timedelta
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
+
+from .helpers import entity_of, given_custom_calendar
+
+
+
+@pytest.fixture
+async def entity(hass: HomeAssistant, sources, freezer):
+    """Given 오프셋 문자가 "!!"인 Custom Calendar가 있고 지금은 12월 14일 오전 9시다."""
+    freezer.move_to(datetime(2026, 12, 14, 9, 0, tzinfo=dt_util.get_default_time_zone()))
+    sources.add_calendar("calendar.home")
+    await given_custom_calendar(hass, ["calendar.home"])
+    return entity_of(hass)
+
+
+@pytest.mark.parametrize(
+    ("summary", "minutes_until_start", "expected"),
+    [
+        ("회의 !!30", 30, True),    # 경계: 정확히 30분 전
+        ("회의 !!30", 31, False),   # 경계 바로 밖: 31분 전
+        ("회의 !!30", 0, True),     # 시작 시각
+        ("회의", 10, False),        # 오프셋 표시 없음
+        ("회의 !!", 10, False),     # 표시만 있고 분 없음
+        ("회의 !!1h", 10, False),   # 숫자 1만 읽혀 1분 → 10분 전은 아직
+    ],
+    ids=["정확히 30분 전", "31분 전", "시작 시각", "표시 없음", "분 없음", "숫자 뒤 문자"],
+)
+async def test_offset_reached_by_minutes_before_start(
+    entity, summary, minutes_until_start, expected
+) -> None:
+    """Scenario Outline: 시작까지 남은 시간이 오프셋 이하이면 알림 시점이다."""
+    # Given 일정이 <minutes_until_start>분 뒤 시작한다
+    start = dt_util.now() + timedelta(minutes=minutes_until_start)
+    # When 알림 시점인지 판단한다
+    # Then 결과는 <expected>다
+    assert entity._check_offset(summary, start) is expected
+
+
+async def test_all_day_offset_counts_from_local_midnight(entity) -> None:
+    """Scenario: 종일 일정은 그날 0시를 시작으로 보고 오프셋을 잰다."""
+    # Given 내일 종일 일정이다
+    tomorrow = date(2026, 12, 15)
+    # When / Then 내일 0시까지 900분(15시간)이 남아 900분 오프셋이면 알림 시점이다
+    assert entity._check_offset("생일 !!900", tomorrow) is True
+    # And 오프셋이 899분이면 아직이다
+    assert entity._check_offset("생일 !!899", tomorrow) is False
