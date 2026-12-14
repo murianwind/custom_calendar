@@ -81,3 +81,23 @@ async def test_search_word_filters_items(hass: HomeAssistant, sources) -> None:
     events = await _events_for(hass, *_month_range(), search="gym")
 
     assert [e.summary for e in events] == ["GYM 등록"]
+
+
+async def test_item_due_outside_requested_range_is_still_returned(
+    hass: HomeAssistant, sources
+) -> None:
+    """Scenario: 요청한 기간 밖에 마감된 할일도 지금은 함께 나온다.
+
+    현재 동작을 고정하는 시나리오다. 기간 필터를 넣는 수정(#1)에서
+    "기간 밖 할일은 나오지 않는다"로 기대 결과를 바꾼다.
+    """
+    # Given 9월 1일에 마감된 할일과 12월 20일에 마감되는 할일이 있다
+    sources.add_todo_list(TODO)
+    sources.add_item(TODO, "청소", due=date(2026, 9, 1))
+    sources.add_item(TODO, "분리수거", due=date(2026, 12, 20))
+
+    # When 달력 화면이 12월 일정을 요청한다
+    events = await _events_for(hass, *_month_range())
+
+    # Then 기간 밖인 9월 할일까지 두 개가 모두 나온다
+    assert sorted(e.summary for e in events) == ["분리수거", "청소"]
