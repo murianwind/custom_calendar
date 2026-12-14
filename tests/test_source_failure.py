@@ -386,6 +386,43 @@ async def test_calendar_view_does_not_change_failure_warnings(
     assert _warnings_about(caplog, HOME) == 1
 
 
+async def test_calendar_view_warns_about_failure_not_yet_reported(
+    hass: HomeAssistant, sources, caplog
+) -> None:
+    """Scenario: 정기 갱신이 아직 알리지 않은 원본 실패는 달력 화면 조회에서 경고로 남는다."""
+    # Given 집 달력은 정기 갱신 때는 정상이었다
+    sources.add_calendar(HOME)
+    await given_custom_calendar(hass, [HOME])
+    assert _warnings_about(caplog, HOME) == 0
+
+    # When 집 달력이 실패하는 중에 달력 화면이 조회된다
+    sources.fail(HOME)
+    await _when_calendar_view_requests_december(hass)
+
+    # Then 경고가 한 번 남는다
+    assert _warnings_about(caplog, HOME) == 1
+
+
+async def test_calendar_view_logs_sync_not_completed_only_at_debug(
+    hass: HomeAssistant, sources, caplog
+) -> None:
+    """Scenario: 달력 화면 조회에서도 동기화 미완료 실패는 debug로만 남는다."""
+    # Given 집 달력은 정기 갱신 때는 정상이었다
+    sources.add_calendar(HOME)
+    await given_custom_calendar(hass, [HOME])
+    caplog.set_level(logging.DEBUG, logger="custom_components.custom_calendar")
+    caplog.clear()
+
+    # When 집 달력이 동기화 중이라 실패하는 중에 달력 화면이 조회된다
+    sources.fail(HOME, "Sync from server has not completed")
+    await _when_calendar_view_requests_december(hass)
+
+    # Then 경고 이상의 기록은 없고 debug 기록만 있다
+    records = [r for r in caplog.records if HOME in r.getMessage()]
+    assert records
+    assert all(r.levelno == logging.DEBUG for r in records)
+
+
 def _warnings_about(caplog, entity_id: str) -> int:
     return sum(
         1 for r in caplog.records

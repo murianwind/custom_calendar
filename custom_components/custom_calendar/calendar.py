@@ -214,6 +214,17 @@ class FilteredCalendar(CalendarEntity):
             self._warned_sources.add(parent_id)
             _LOGGER.warning("%s: 원본(%s) 조회 실패, 이번에는 건너뜁니다: %s", self.entity_id, parent_id, err)
 
+    def _report_view_failure(self, parent_id, err):
+        """달력 화면 조회의 원본 실패를 기록한다. 정기 갱신의 경고 상태는 바꾸지 않는다.
+
+        동기화 미완료나 정기 갱신이 이미 경고한 실패는 debug, 그 밖의 실패는 경고로 남긴다.
+        """
+        if SYNC_NOT_COMPLETED in str(err) or parent_id in self._warned_sources:
+            _LOGGER.debug("%s: 달력 화면 조회에서 원본(%s)을 건너뜁니다: %s", self.entity_id, parent_id, err)
+        else:
+            _LOGGER.warning("%s: 달력 화면 조회에서 원본(%s) 조회 실패, 이번에는 건너뜁니다: %s",
+                            self.entity_id, parent_id, err)
+
     def _report_source_recovered(self, parent_id):
         if parent_id in self._warned_sources:
             self._warned_sources.discard(parent_id)
@@ -270,12 +281,13 @@ class FilteredCalendar(CalendarEntity):
         """달력 화면용 조회. 정상 원본의 항목만 보여 준다.
 
         완료한 할일도 ✅와 함께 보여 준다.
-        요청 기간이 매번 달라 직전 값을 쓰지 않고, 정기 갱신의 경고 상태도 바꾸지 않는다.
+        요청 기간이 매번 달라 직전 값을 쓰지 않는다. 원본 실패는 경고로 남기되(동기화 미완료와
+        정기 갱신이 이미 경고한 실패는 debug) 정기 갱신의 경고 상태는 바꾸지 않는다.
         """
         fetched, errors = await self._collect_source_events(start_date, end_date, include_completed_todos=True)
         for parent_id, err in errors.items():
             if err is not None:
-                _LOGGER.debug("%s: 달력 화면 조회에서 원본(%s)을 건너뜁니다: %s", self.entity_id, parent_id, err)
+                self._report_view_failure(parent_id, err)
         return [ev for events in fetched.values() for ev in events]
 
     async def async_update(self):
