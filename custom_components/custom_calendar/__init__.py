@@ -2,12 +2,11 @@ import logging
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from .const import DOMAIN
+from .const import DOMAIN, SIGNAL_REFRESH
 
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = ["calendar"]
-SIGNAL_REFRESH = f"{DOMAIN}_refresh"
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Config entry 설정 및 서비스 등록."""

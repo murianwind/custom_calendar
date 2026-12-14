@@ -14,7 +14,7 @@ from .helpers import entity_of, given_custom_calendar
 TODO = "todo.chores"
 
 
-async def _events_for(hass: HomeAssistant, sources, start, end, **options):
+async def _events_for(hass: HomeAssistant, start, end, **options):
     """Given 할일목록 하나를 원본으로 둔 Custom Calendar가 있다.
     When 달력 화면이 start~end 기간의 일정을 요청한다."""
     await given_custom_calendar(hass, [TODO], **options)
@@ -31,7 +31,7 @@ async def test_due_date_becomes_all_day_event(hass: HomeAssistant, sources) -> N
     sources.add_todo_list(TODO)
     sources.add_item(TODO, "분리수거", due=date(2026, 12, 20))
 
-    events = await _events_for(hass, sources, *_month_range())
+    events = await _events_for(hass, *_month_range())
 
     assert [(e.summary, e.start, e.end) for e in events] == [
         ("분리수거", date(2026, 12, 20), date(2026, 12, 21))
@@ -44,7 +44,7 @@ async def test_due_time_becomes_thirty_minute_event(hass: HomeAssistant, sources
     sources.add_todo_list(TODO)
     sources.add_item(TODO, "택배 반품", due=due, description="편의점")
 
-    events = await _events_for(hass, sources, *_month_range())
+    events = await _events_for(hass, *_month_range())
 
     assert len(events) == 1
     assert events[0].start == due
@@ -57,7 +57,7 @@ async def test_completed_item_is_marked(hass: HomeAssistant, sources) -> None:
     sources.add_todo_list(TODO)
     sources.add_item(TODO, "청소", due=date(2026, 12, 10), status="completed")
 
-    events = await _events_for(hass, sources, *_month_range())
+    events = await _events_for(hass, *_month_range())
 
     assert [e.summary for e in events] == ["✅ 청소"]
 
@@ -67,7 +67,7 @@ async def test_item_without_due_is_left_out(hass: HomeAssistant, sources) -> Non
     sources.add_todo_list(TODO)
     sources.add_item(TODO, "언젠가 할 일")
 
-    events = await _events_for(hass, sources, *_month_range())
+    events = await _events_for(hass, *_month_range())
 
     assert events == []
 
@@ -78,6 +78,6 @@ async def test_search_word_filters_items(hass: HomeAssistant, sources) -> None:
     sources.add_item(TODO, "GYM 등록", due=date(2026, 12, 20))
     sources.add_item(TODO, "분리수거", due=date(2026, 12, 20))
 
-    events = await _events_for(hass, sources, *_month_range(), search="gym")
+    events = await _events_for(hass, *_month_range(), search="gym")
 
     assert [e.summary for e in events] == ["GYM 등록"]

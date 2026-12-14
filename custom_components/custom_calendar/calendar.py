@@ -7,12 +7,12 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util, slugify
 from .const import (
-    DOMAIN, CONF_CAL_ID, CONF_SEARCH, CONF_OFFSET, 
-    CONF_DAYS, CONF_UNIQUE_ID, MAX_DAYS, TODO_EVENT_DURATION_MINUTES, as_cal_id_list
+    CONF_CAL_ID, CONF_SEARCH, CONF_OFFSET,
+    CONF_DAYS, CONF_UNIQUE_ID, MAX_DAYS, SIGNAL_REFRESH, TODO_EVENT_DURATION_MINUTES,
+    as_cal_id_list,
 )
 
 _LOGGER = logging.getLogger(__name__)
-SIGNAL_REFRESH = f"{DOMAIN}_refresh"
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
     config = {**config_entry.data, **config_entry.options}
