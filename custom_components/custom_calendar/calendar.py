@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from datetime import datetime, timedelta
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
@@ -208,28 +209,34 @@ class FilteredCalendar(CalendarEntity):
             _LOGGER.info("%s: 원본(%s) 조회가 다시 성공합니다.", self.entity_id, parent_id)
 
     async def _collect_source_events(self, start_date_time, end_date_time):
-        """원본마다 따로 조회해 (원본별 항목, 실패한 원본 목록)을 돌려준다.
+        """원본들을 동시에 조회해 (원본별 항목, 실패한 원본 목록)을 돌려준다.
 
-        - 조회 도중 HA에서 사라진 원본은 실패로 보지 않고 건너뛴다.
+        - HA에 없는 원본은 실패로 보지 않고 건너뛴다.
         - unavailable/unknown 원본은 조회하지 않고 실패로 본다.
         - 조회 예외는 그 원본 하나의 실패로만 처리해 나머지 원본을 막지 않는다.
         """
-        fetched, failed = {}, []
+        to_query, failed = [], []
         for parent_id in self._parent_ids:
             state = self.hass.states.get(parent_id)
             if state is None:
                 continue
             if state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
                 failed.append(parent_id)
-                continue
-            try:
-                fetched[parent_id] = await self._fetch_source_events(
-                    parent_id, start_date_time, end_date_time
-                )
-            except Exception as err:  # 원본 하나의 실패가 나머지를 막지 않게 한다
-                self._report_source_failure(parent_id, err)
+            else:
+                to_query.append(parent_id)
+
+        results = await asyncio.gather(
+            *(self._fetch_source_events(pid, start_date_time, end_date_time) for pid in to_query),
+            return_exceptions=True,  # 원본 하나의 실패가 나머지를 막지 않게 한다
+        )
+
+        fetched = {}
+        for parent_id, result in zip(to_query, results):
+            if isinstance(result, BaseException):
+                self._report_source_failure(parent_id, result)
                 failed.append(parent_id)
             else:
+                fetched[parent_id] = result
                 self._report_source_recovered(parent_id)
         return fetched, failed
 
