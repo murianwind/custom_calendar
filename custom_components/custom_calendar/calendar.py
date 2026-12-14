@@ -130,11 +130,11 @@ class FilteredCalendar(CalendarEntity):
     def _matches_search(self, summary):
         return not self._search or self._search in summary.lower()
 
-    async def _fetch_calendar_events(self, calendar_id, start_date_time, end_date_time):
-        """calendar.* 원본 하나에서 검색어에 맞는 일정을 CalendarEvent 리스트로 가져온다."""
+    async def _fetch_calendar_events(self, calendar_id, start, end):
+        """calendar.* 원본 하나에서 start~end와 겹치고 검색어에 맞는 일정을 CalendarEvent 리스트로 가져온다."""
         response = await self.hass.services.async_call(
             "calendar", "get_events",
-            {"start_date_time": start_date_time, "end_date_time": end_date_time},
+            {"start_date_time": start.isoformat(), "end_date_time": end.isoformat()},
             target={"entity_id": [calendar_id]},
             blocking=True, return_response=True,
         )
@@ -152,47 +152,56 @@ class FilteredCalendar(CalendarEntity):
                     ))
         return events
 
-    async def _fetch_todo_events(self, todo_id):
-        """todo.* 원본 하나에서 검색어에 맞고 마감일이 있는 항목만 CalendarEvent 리스트로 변환한다.
+    async def _fetch_todo_events(self, todo_id, start, end, include_completed):
+        """todo.* 원본 하나에서 검색어에 맞고 마감일이 있는 항목을 CalendarEvent 리스트로 변환한다.
 
         - 마감일이 없는 항목은 캘린더에 표시할 시작 시각이 없으므로 제외한다
           (목록 전체가 아니라 항목 단위로 마감일 유무를 판단한다).
-        - 완료(completed) 항목도 함께 가져오되, 제목 앞에 완료 표시를 붙인다.
+        - todo.get_items는 기간을 받지 않으므로, start~end와 겹치는 항목만 직접 고른다.
+          그래서 마감이 지난 할일은 현재 시각부터의 기간에 들지 않아 빠진다.
+        - include_completed면 완료(completed) 항목도 제목 앞에 완료 표시를 붙여 함께 가져온다.
         """
+        statuses = ["needs_action", "completed"] if include_completed else ["needs_action"]
         response = await self.hass.services.async_call(
             "todo", "get_items",
-            {"status": ["needs_action", "completed"]},
+            {"status": statuses},
             target={"entity_id": [todo_id]},
             blocking=True, return_response=True,
         )
 
         events = []
         for item in response.get(todo_id, {}).get("items", []):
-            due = item.get("due")
-            if not due:
-                continue  # 마감일 없는 항목은 캘린더 이벤트로 만들 수 없어 건너뜀
-            summary = item.get("summary", "")
-            if not self._matches_search(summary):
-                continue
-            item_start = self._parse_event_time(due)
-            if not item_start:
-                continue
-            if isinstance(item_start, datetime):
-                item_end = item_start + timedelta(minutes=TODO_EVENT_DURATION_MINUTES)
-            else:
-                item_end = item_start + timedelta(days=1)  # 종일 이벤트 (마감 시각 없음)
-            display_summary = f"✅ {summary}" if item.get("status") == "completed" else summary
-            events.append(CalendarEvent(
-                summary=display_summary, start=item_start, end=item_end,
-                location=None, description=item.get("description"),
-            ))
+            event = self._todo_item_to_event(item)
+            if event and _as_local_datetime(event.start) < end and _as_local_datetime(event.end) > start:
+                events.append(event)
         return events
 
-    async def _fetch_source_events(self, parent_id, start_date_time, end_date_time):
-        """원본 하나(달력 또는 할일목록)에서 검색어에 맞는 항목을 가져온다."""
+    def _todo_item_to_event(self, item):
+        """할일 항목 하나를 CalendarEvent로 바꾼다. 마감일이 없거나 검색어에 맞지 않으면 None."""
+        due = item.get("due")
+        if not due:
+            return None  # 마감일 없는 항목은 캘린더 이벤트로 만들 수 없음
+        summary = item.get("summary", "")
+        if not self._matches_search(summary):
+            return None
+        item_start = self._parse_event_time(due)
+        if not item_start:
+            return None
+        if isinstance(item_start, datetime):
+            item_end = item_start + timedelta(minutes=TODO_EVENT_DURATION_MINUTES)
+        else:
+            item_end = item_start + timedelta(days=1)  # 종일 이벤트 (마감 시각 없음)
+        display_summary = f"✅ {summary}" if item.get("status") == "completed" else summary
+        return CalendarEvent(
+            summary=display_summary, start=item_start, end=item_end,
+            location=None, description=item.get("description"),
+        )
+
+    async def _fetch_source_events(self, parent_id, start, end, include_completed_todos):
+        """원본 하나(달력 또는 할일목록)에서 start~end와 겹치고 검색어에 맞는 항목을 가져온다."""
         if self._domain(parent_id) == "todo":
-            return await self._fetch_todo_events(parent_id)
-        return await self._fetch_calendar_events(parent_id, start_date_time, end_date_time)
+            return await self._fetch_todo_events(parent_id, start, end, include_completed_todos)
+        return await self._fetch_calendar_events(parent_id, start, end)
 
     def _report_source_failure(self, parent_id, err):
         """정기 갱신의 원본 실패를 기록한다. 동기화 미완료는 debug, 그 밖의 실패는 복구 전까지 한 번만 경고."""
@@ -217,7 +226,7 @@ class FilteredCalendar(CalendarEntity):
         for parent_id in fetched:
             self._report_source_recovered(parent_id)
 
-    async def _collect_source_events(self, start_date_time, end_date_time):
+    async def _collect_source_events(self, start, end, include_completed_todos):
         """원본들을 동시에 조회해 (원본별 항목, 원본별 조회 오류)를 돌려준다.
 
         - HA에 없는 원본은 실패로 보지 않고 건너뛴다.
@@ -233,7 +242,7 @@ class FilteredCalendar(CalendarEntity):
                 to_query.append(parent_id)
 
         results = await asyncio.gather(
-            *(self._fetch_source_events(pid, start_date_time, end_date_time) for pid in to_query),
+            *(self._fetch_source_events(pid, start, end, include_completed_todos) for pid in to_query),
             return_exceptions=True,  # 원본 하나의 실패가 나머지를 막지 않게 한다
         )
 
@@ -257,16 +266,17 @@ class FilteredCalendar(CalendarEntity):
     async def async_get_events(self, hass, start_date, end_date):
         """달력 화면용 조회. 정상 원본의 항목만 보여 준다.
 
+        완료한 할일도 ✅와 함께 보여 준다.
         요청 기간이 매번 달라 직전 값을 쓰지 않고, 정기 갱신의 경고 상태도 바꾸지 않는다.
         """
-        fetched, errors = await self._collect_source_events(start_date.isoformat(), end_date.isoformat())
+        fetched, errors = await self._collect_source_events(start_date, end_date, include_completed_todos=True)
         for parent_id, err in errors.items():
             if err is not None:
                 _LOGGER.debug("%s: 달력 화면 조회에서 원본(%s)을 건너뜁니다: %s", self.entity_id, parent_id, err)
         return [ev for events in fetched.values() for ev in events]
 
     async def async_update(self):
-        """현재 일정(가장 이른 항목)을 정한다.
+        """현재 일정(가장 이른 항목)을 정한다. 완료한 할일은 후보에서 뺀다.
 
         - 실패한 원본은 마지막으로 받은 항목 중 끝나지 않은 것을 대신 쓴다(동기화 중 깜빡임 방지).
           직전 항목은 메모리에만 있어 HA 재시작 뒤에는 원본이 한 번 성공해야 생긴다.
@@ -277,7 +287,7 @@ class FilteredCalendar(CalendarEntity):
         """
         start = dt_util.now()
         end = start + timedelta(days=self._days)
-        fetched, errors = await self._collect_source_events(start.isoformat(), end.isoformat())
+        fetched, errors = await self._collect_source_events(start, end, include_completed_todos=False)
         self._report_source_health(fetched, errors)
 
         failed = list(errors)
