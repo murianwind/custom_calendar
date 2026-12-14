@@ -7,6 +7,17 @@ from .const import (
     CONF_DAYS, CONF_UNIQUE_ID, DEFAULT_DAYS, MAX_DAYS, as_cal_id_list
 )
 
+# 오프셋 구분자가 비었거나 공백뿐이면 거의 모든 제목에 들어 있는 것으로 보이므로 받지 않는다.
+def _has_visible_character(value: str) -> str:
+    """공백 아닌 글자가 하나라도 있는 오프셋 구분자만 받는다(입력값은 그대로 둔다)."""
+    if not value.strip():
+        raise vol.Invalid("오프셋 구분자에는 공백이 아닌 글자가 있어야 합니다")
+    return value
+
+
+OFFSET_SCHEMA = vol.All(str, _has_visible_character)
+
+
 class CustomCalendarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """최초 설치 시 설정 흐름."""
     VERSION = 1
@@ -26,7 +37,7 @@ class CustomCalendarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             vol.Required("name"): str,
             vol.Required(CONF_UNIQUE_ID): str,
             vol.Optional(CONF_SEARCH, default=""): str,
-            vol.Optional(CONF_OFFSET, default="!!"): str,
+            vol.Optional(CONF_OFFSET, default="!!"): OFFSET_SCHEMA,
             vol.Optional(CONF_DAYS, default=DEFAULT_DAYS): vol.All(
                 vol.Coerce(int), vol.Range(min=1, max=MAX_DAYS)
             ),
@@ -69,7 +80,7 @@ class CustomCalendarOptionsFlowHandler(config_entries.OptionsFlow):
                 selector.EntitySelectorConfig(domain=["calendar", "todo"], multiple=True)
             ),
             vol.Optional(CONF_SEARCH, default=options.get(CONF_SEARCH, "")): str,
-            vol.Optional(CONF_OFFSET, default=options.get(CONF_OFFSET, "!!")): str,
+            vol.Optional(CONF_OFFSET, default=options.get(CONF_OFFSET, "!!")): OFFSET_SCHEMA,
             vol.Optional(CONF_DAYS, default=options.get(CONF_DAYS, DEFAULT_DAYS)): vol.All(
                 vol.Coerce(int), vol.Range(min=1, max=MAX_DAYS)
             ),
