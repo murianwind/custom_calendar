@@ -9,7 +9,7 @@
   원본들은 동시에 조회해, 느린 원본이 있어도 갱신 시간이 원본 수만큼 늘지 않게 한다.
 """
 import logging
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -312,6 +312,78 @@ async def test_sources_are_queried_concurrently(hass: HomeAssistant, sources) ->
 
     # Then 집 달력도 답해서 치과가 현재 일정으로 보인다
     assert _current_message(hass) == "치과"
+
+
+async def test_ended_previous_event_and_empty_other_source_clear_current_event(
+    hass: HomeAssistant, sources, freezer
+) -> None:
+    """Scenario: 실패한 원본의 직전 일정이 끝났고 다른 원본에 일정이 없으면 현재 일정은 비운다."""
+    # Given 집 달력의 치과(1시간 뒤 시작, 1시간짜리)가 현재 일정이고, 회사 달력에는 일정이 없다
+    sources.add_calendar(HOME)
+    sources.add_calendar(WORK)
+    sources.add_event(HOME, "치과", *_in_hours(1))
+    await given_custom_calendar(hass, [HOME, WORK])
+    assert _current_message(hass) == "치과"
+    # And 집 달력이 실패하는 동안 3시간이 지나 치과가 끝났다
+    sources.fail(HOME)
+    freezer.tick(timedelta(hours=3))
+
+    await _when_refreshed(hass)
+
+    # Then 현재 일정이 비어 있다
+    assert _current_message(hass) is None
+
+
+async def test_previous_all_day_event_of_failed_source_is_kept_until_the_day_ends(
+    hass: HomeAssistant, sources, freezer
+) -> None:
+    """Scenario: 실패한 원본의 직전 종일 일정은 그날이 끝날 때까지 쓴다."""
+    # Given 지금은 12월 14일 오전 9시이고, 집 달력에 12월 14일 종일 일정 생일이 있다
+    freezer.move_to(datetime(2026, 12, 14, 9, 0, tzinfo=dt_util.get_default_time_zone()))
+    sources.add_calendar(HOME)
+    sources.add_calendar(WORK)
+    sources.add_event(HOME, "생일", date(2026, 12, 14), date(2026, 12, 15))
+    await given_custom_calendar(hass, [HOME, WORK])
+    assert _current_message(hass) == "생일"
+    # And 이제 집 달력이 실패한다
+    sources.fail(HOME)
+
+    # When 같은 날 밤 11시에 갱신된다
+    freezer.move_to(datetime(2026, 12, 14, 23, 0, tzinfo=dt_util.get_default_time_zone()))
+    await _when_refreshed(hass)
+    # Then 생일이 그대로 보인다
+    assert _current_message(hass) == "생일"
+
+    # When 다음 날 오전 1시에 갱신된다
+    freezer.move_to(datetime(2026, 12, 15, 1, 0, tzinfo=dt_util.get_default_time_zone()))
+    await _when_refreshed(hass)
+    # Then 생일은 더 이상 보이지 않는다
+    assert _current_message(hass) is None
+
+
+async def test_calendar_view_does_not_change_failure_warnings(
+    hass: HomeAssistant, sources, caplog
+) -> None:
+    """Scenario: 달력 화면 조회는 정기 갱신의 실패 경고 상태를 바꾸지 않는다."""
+    # Given 집 달력이 실패해 정기 갱신에서 경고가 한 번 남았다
+    sources.add_calendar(HOME)
+    sources.add_calendar(WORK)
+    sources.fail(HOME)
+    await given_custom_calendar(hass, [HOME, WORK])
+    assert _warnings_about(caplog, HOME) == 1
+
+    # When 집 달력이 실패하는 중에 달력 화면이 조회된다
+    await _when_calendar_view_requests_december(hass)
+    # Then 경고가 더 남지 않는다
+    assert _warnings_about(caplog, HOME) == 1
+
+    # When 달력 화면 조회만 잠깐 성공한 뒤 정기 갱신은 다시 실패한다
+    sources.recover(HOME)
+    await _when_calendar_view_requests_december(hass)
+    sources.fail(HOME)
+    await _when_refreshed(hass)
+    # Then 같은 실패가 이어진 것이므로 경고가 더 남지 않는다
+    assert _warnings_about(caplog, HOME) == 1
 
 
 def _warnings_about(caplog, entity_id: str) -> int:
