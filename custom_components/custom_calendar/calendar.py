@@ -204,26 +204,20 @@ class FilteredCalendar(CalendarEntity):
             return await self._fetch_todo_events(parent_id, start, end, include_completed_todos)
         return await self._fetch_calendar_events(parent_id, start, end)
 
-    def _report_source_failure(self, parent_id, err):
-        """정기 갱신의 원본 실패를 기록한다. 동기화 미완료는 debug, 그 밖의 실패는 복구 전까지 한 번만 경고."""
+    def _report_source_failure(self, parent_id, err, where):
+        """원본 실패를 기록한다. 정기 갱신(where="정기 갱신")과 달력 화면 조회가 같은 경고 상태를 쓴다.
+
+        동기화 미완료는 debug. 그 밖의 실패는 정기 갱신이 다시 성공할 때까지 두 경로를 합쳐 한 번만 경고한다.
+        """
         if SYNC_NOT_COMPLETED in str(err):
-            _LOGGER.debug("%s: 원본(%s)이 아직 서버와 동기화 중이라 이번에는 건너뜁니다.", self.entity_id, parent_id)
+            _LOGGER.debug("%s: %s 중 원본(%s)이 아직 서버와 동기화 중이라 이번에는 건너뜁니다.",
+                          self.entity_id, where, parent_id)
         elif parent_id in self._warned_sources:
-            _LOGGER.debug("%s: 원본(%s) 조회가 계속 실패합니다: %s", self.entity_id, parent_id, err)
+            _LOGGER.debug("%s: %s 중 원본(%s) 조회가 계속 실패합니다: %s", self.entity_id, where, parent_id, err)
         else:
             self._warned_sources.add(parent_id)
-            _LOGGER.warning("%s: 원본(%s) 조회 실패, 이번에는 건너뜁니다: %s", self.entity_id, parent_id, err)
-
-    def _report_view_failure(self, parent_id, err):
-        """달력 화면 조회의 원본 실패를 기록한다. 정기 갱신의 경고 상태는 바꾸지 않는다.
-
-        동기화 미완료나 정기 갱신이 이미 경고한 실패는 debug, 그 밖의 실패는 경고로 남긴다.
-        """
-        if SYNC_NOT_COMPLETED in str(err) or parent_id in self._warned_sources:
-            _LOGGER.debug("%s: 달력 화면 조회에서 원본(%s)을 건너뜁니다: %s", self.entity_id, parent_id, err)
-        else:
-            _LOGGER.warning("%s: 달력 화면 조회에서 원본(%s) 조회 실패, 이번에는 건너뜁니다: %s",
-                            self.entity_id, parent_id, err)
+            _LOGGER.warning("%s: %s 중 원본(%s) 조회 실패, 이번에는 건너뜁니다: %s",
+                            self.entity_id, where, parent_id, err)
 
     def _report_source_recovered(self, parent_id):
         if parent_id in self._warned_sources:
@@ -234,7 +228,7 @@ class FilteredCalendar(CalendarEntity):
         """정기 갱신 결과로 원본별 실패·복구를 기록한다 (unavailable/unknown은 기록하지 않음)."""
         for parent_id, err in errors.items():
             if err is not None:
-                self._report_source_failure(parent_id, err)
+                self._report_source_failure(parent_id, err, "정기 갱신")
         for parent_id in fetched:
             self._report_source_recovered(parent_id)
 
@@ -281,13 +275,13 @@ class FilteredCalendar(CalendarEntity):
         """달력 화면용 조회. 정상 원본의 항목만 보여 준다.
 
         완료한 할일도 ✅와 함께 보여 준다.
-        요청 기간이 매번 달라 직전 값을 쓰지 않는다. 원본 실패는 경고로 남기되(동기화 미완료와
-        정기 갱신이 이미 경고한 실패는 debug) 정기 갱신의 경고 상태는 바꾸지 않는다.
+        요청 기간이 매번 달라 직전 값을 쓰지 않는다. 원본 실패는 정기 갱신과 같은 경고 상태로 기록하고,
+        복구 판단(경고 상태 해제)은 정기 갱신만 한다.
         """
         fetched, errors = await self._collect_source_events(start_date, end_date, include_completed_todos=True)
         for parent_id, err in errors.items():
             if err is not None:
-                self._report_view_failure(parent_id, err)
+                self._report_source_failure(parent_id, err, "달력 화면 조회")
         return [ev for events in fetched.values() for ev in events]
 
     async def async_update(self):
