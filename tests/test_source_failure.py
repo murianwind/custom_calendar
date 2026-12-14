@@ -13,6 +13,7 @@ from custom_components.custom_calendar.const import DOMAIN
 from .helpers import ENTITY_ID, entity_of, given_custom_calendar
 
 HOME = "calendar.home"
+WORK = "calendar.work"
 
 
 def _in_hours(hours: int):
@@ -43,6 +44,28 @@ async def test_all_sources_failing_keeps_previous_event(hass: HomeAssistant, sou
     await _when_refreshed(hass)
 
     # Then 치과가 그대로 보인다
+    assert _current_message(hass) == "치과"
+
+
+async def test_one_failing_source_blocks_the_whole_update(hass: HomeAssistant, sources) -> None:
+    """Scenario: 원본 두 개 중 하나만 실패해도 지금은 갱신 전체가 실패한다.
+
+    현재 동작을 고정하는 시나리오다. 실패한 원본만 건너뛰는 수정(#2)에서
+    "성공한 원본의 일정이 보인다"로 기대 결과를 바꾼다.
+    """
+    # Given 집 달력의 치과가 현재 일정으로 보이고 있다
+    sources.add_calendar(HOME)
+    sources.add_calendar(WORK)
+    sources.add_event(HOME, "치과", *_in_hours(3))
+    await given_custom_calendar(hass, [HOME, WORK])
+    assert _current_message(hass) == "치과"
+    # And 회사 달력에 더 가까운 회의가 생겼지만, 집 달력은 조회에 실패한다
+    sources.add_event(WORK, "회의", *_in_hours(1))
+    sources.fail(HOME)
+
+    await _when_refreshed(hass)
+
+    # Then 회의는 반영되지 않고 이전 일정(치과)이 그대로 남는다
     assert _current_message(hass) == "치과"
 
 

@@ -30,7 +30,6 @@ class FakeSources:
         self._events: dict[str, list[dict]] = {}
         self._items: dict[str, list[dict]] = {}
         self._failing: dict[str, str] = {}
-        self.queried: list[str] = []
 
     async def async_install(self) -> None:
         """calendar/todo 통합을 올린 뒤 조회 서비스를 가짜로 바꾼다."""
@@ -71,12 +70,8 @@ class FakeSources:
         """이 원본이 포함된 조회는 message로 실패한다."""
         self._failing[entity_id] = message
 
-    def recover(self, entity_id: str) -> None:
-        self._failing.pop(entity_id, None)
-
     def _check_call(self, call: ServiceCall) -> list[str]:
         entity_ids = list(call.data["entity_id"])
-        self.queried.extend(entity_ids)
         for entity_id in entity_ids:
             if entity_id in self._failing:
                 raise HomeAssistantError(self._failing[entity_id])
