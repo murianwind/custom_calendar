@@ -7,6 +7,7 @@ custom_calendar는 원본을 calendar.get_events, todo.get_items 서비스로 �
 from datetime import date, datetime
 
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
@@ -28,6 +29,8 @@ class FakeSources:
         self._hass = hass
         self._events: dict[str, list[dict]] = {}
         self._items: dict[str, list[dict]] = {}
+        self._failing: dict[str, str] = {}
+        self.queried: list[str] = []
 
     async def async_install(self) -> None:
         """calendar/todo 통합을 올린 뒤 조회 서비스를 가짜로 바꾼다."""
@@ -64,11 +67,26 @@ class FakeSources:
             item["description"] = description
         self._items[entity_id].append(item)
 
+    def fail(self, entity_id: str, message: str = "원본 오류") -> None:
+        """이 원본이 포함된 조회는 message로 실패한다."""
+        self._failing[entity_id] = message
+
+    def recover(self, entity_id: str) -> None:
+        self._failing.pop(entity_id, None)
+
+    def _check_call(self, call: ServiceCall) -> list[str]:
+        entity_ids = list(call.data["entity_id"])
+        self.queried.extend(entity_ids)
+        for entity_id in entity_ids:
+            if entity_id in self._failing:
+                raise HomeAssistantError(self._failing[entity_id])
+        return entity_ids
+
     async def _get_events(self, call: ServiceCall) -> dict:
         start = dt_util.parse_datetime(call.data["start_date_time"])
         end = dt_util.parse_datetime(call.data["end_date_time"])
         response = {}
-        for entity_id in call.data["entity_id"]:
+        for entity_id in self._check_call(call):
             events = [
                 {"summary": e["summary"], "start": _iso(e["start"]), "end": _iso(e["end"])}
                 for e in self._events[entity_id]
@@ -83,5 +101,5 @@ class FakeSources:
             entity_id: {
                 "items": [i for i in self._items[entity_id] if i["status"] in statuses]
             }
-            for entity_id in call.data["entity_id"]
+            for entity_id in self._check_call(call)
         }
