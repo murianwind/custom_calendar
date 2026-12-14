@@ -6,6 +6,7 @@
   그 원본에서 마지막으로 받은 일정(아직 끝나지 않은 것)을 대신 쓴다.
   달력 화면은 요청 기간이 매번 달라 직전 값을 쓰지 않고, 정상 원본의 일정만 보여 준다.
   계속 실패하는 원본은 경고를 한 번만 남기고, 동기화 미완료는 debug로만 남긴다.
+  원본들은 동시에 조회해, 느린 원본이 있어도 갱신 시간이 원본 수만큼 늘지 않게 한다.
 """
 import logging
 from datetime import date, timedelta
@@ -295,6 +296,22 @@ async def test_calendar_and_todo_events_are_merged(hass: HomeAssistant, sources)
 
     # Then 더 이른 택배 받기가 현재 일정이다
     assert _current_message(hass) == "택배 받기"
+
+
+async def test_sources_are_queried_concurrently(hass: HomeAssistant, sources) -> None:
+    """Scenario: 원본들을 동시에 조회한다."""
+    # Given 집 달력은 회사 달력 조회가 시작돼야 답하고, 두 달력에 일정이 하나씩 있다
+    sources.add_calendar(HOME)
+    sources.add_calendar(WORK)
+    sources.add_event(HOME, "치과", *_in_hours(1))
+    sources.add_event(WORK, "회의", *_in_hours(2))
+    sources.answer_only_after(HOME, WORK)
+
+    # When 두 달력을 묶은 Custom Calendar가 갱신된다
+    await given_custom_calendar(hass, [HOME, WORK])
+
+    # Then 집 달력도 답해서 치과가 현재 일정으로 보인다
+    assert _current_message(hass) == "치과"
 
 
 def _warnings_about(caplog, entity_id: str) -> int:
