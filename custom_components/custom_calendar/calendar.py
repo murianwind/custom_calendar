@@ -160,6 +160,7 @@ class FilteredCalendar(CalendarEntity):
         - todo.get_items는 기간을 받지 않으므로, start~end와 겹치는 항목만 직접 고른다.
           그래서 마감이 지난 할일은 현재 시각부터의 기간에 들지 않아 빠진다.
         - include_completed면 완료(completed) 항목도 제목 앞에 완료 표시를 붙여 함께 가져온다.
+        - start/end는 timezone-aware datetime이어야 한다(HA가 넘기는 값, dt_util.now() 기준 값).
         """
         statuses = ["needs_action", "completed"] if include_completed else ["needs_action"]
         response = await self.hass.services.async_call(
@@ -228,6 +229,8 @@ class FilteredCalendar(CalendarEntity):
 
     async def _collect_source_events(self, start, end, include_completed_todos):
         """원본들을 동시에 조회해 (원본별 항목, 원본별 조회 오류)를 돌려준다.
+
+        start/end는 timezone-aware datetime이다.
 
         - HA에 없는 원본은 실패로 보지 않고 건너뛴다.
         - unavailable/unknown 원본은 조회하지 않고, 오류 값 None으로 실패에 넣는다.

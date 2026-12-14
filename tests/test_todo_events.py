@@ -191,3 +191,66 @@ async def test_only_completed_items_leave_no_current_event(hass: HomeAssistant, 
 
     # Then 현재 일정이 없다
     assert _current_message(hass) is None
+
+
+def _local(year, month, day, hour, minute=0):
+    return datetime(year, month, day, hour, minute, tzinfo=dt_util.get_default_time_zone())
+
+
+@pytest.mark.usefixtures("morning_of_dec_14")
+async def test_timed_item_already_past_is_not_current_event(hass: HomeAssistant, sources) -> None:
+    """Scenario: 마감 시각이 이미 지난 미완료 할일은 빠지고, 다가오는 할일이 현재 일정이 된다."""
+    # Given 오늘 8시 마감(30분 일정이 이미 끝남)인 약 먹기와 오늘 10시 마감인 택배 받기를 아직 안 했다
+    sources.add_todo_list(TODO)
+    sources.add_item(TODO, "약 먹기", due=_local(2026, 12, 14, 8))
+    sources.add_item(TODO, "택배 받기", due=_local(2026, 12, 14, 10))
+
+    # When 할일목록만 묶은 Custom Calendar가 갱신된다
+    await given_custom_calendar(hass, [TODO])
+
+    # Then 택배 받기가 현재 일정이다
+    assert _current_message(hass) == "택배 받기"
+
+
+async def test_timed_item_crossing_range_start_is_returned(hass: HomeAssistant, sources) -> None:
+    """Scenario: 기간 시작 직전에 마감해 30분 일정이 기간에 걸치면 나온다."""
+    # Given 11월 30일 23시 45분 마감인 할일(23:45~00:15)이 있다
+    sources.add_todo_list(TODO)
+    sources.add_item(TODO, "택배 반품", due=_local(2026, 11, 30, 23, 45))
+
+    # When 달력 화면이 12월 일정을 요청한다
+    events = await _events_for(hass, *_month_range())
+
+    # Then 기간과 겹치므로 나온다
+    assert [e.summary for e in events] == ["택배 반품"]
+
+
+async def test_search_word_and_range_both_apply(hass: HomeAssistant, sources) -> None:
+    """Scenario: 검색어에 맞아도 기간 밖이면, 기간 안이어도 검색어에 안 맞으면 빠진다."""
+    # Given 기간 밖의 GYM 등록, 기간 안의 분리수거, 기간 안의 GYM 결제가 있다
+    sources.add_todo_list(TODO)
+    sources.add_item(TODO, "GYM 등록", due=date(2026, 9, 1))
+    sources.add_item(TODO, "분리수거", due=date(2026, 12, 20))
+    sources.add_item(TODO, "GYM 결제", due=date(2026, 12, 20))
+
+    # When 검색어 gym으로 달력 화면이 12월 일정을 요청한다
+    events = await _events_for(hass, *_month_range(), search="gym")
+
+    # Then GYM 결제만 나온다
+    assert [e.summary for e in events] == ["GYM 결제"]
+
+
+async def test_calendar_view_shows_completed_items_only_within_range(
+    hass: HomeAssistant, sources
+) -> None:
+    """Scenario: 달력 화면은 기간 안의 완료한 할일만 ✅와 함께 보여 준다."""
+    # Given 9월에 완료한 청소와 12월 10일에 완료한 분리수거가 있다
+    sources.add_todo_list(TODO)
+    sources.add_item(TODO, "청소", due=date(2026, 9, 1), status="completed")
+    sources.add_item(TODO, "분리수거", due=date(2026, 12, 10), status="completed")
+
+    # When 달력 화면이 12월 일정을 요청한다
+    events = await _events_for(hass, *_month_range())
+
+    # Then 12월의 분리수거만 ✅와 함께 나온다
+    assert [e.summary for e in events] == ["✅ 분리수거"]
