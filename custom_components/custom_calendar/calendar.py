@@ -310,10 +310,17 @@ class FilteredCalendar(CalendarEntity):
         self._offset_reached = self._check_offset(self._event.summary, self._event.start)
 
     def _check_offset(self, summary, start_time):
-        if self._offset_char not in summary: return False
+        """제목의 오프셋(예: "회의 !!30")으로 지금이 시작 N분 전 이후인지 판단한다.
+
+        오프셋 문자가 비어 있으면(예전 설정에서 저장된 값) 검사하지 않는다.
+        """
+        if not self._offset_char or self._offset_char not in summary:
+            return False
+        digits = "".join(filter(str.isdigit, summary.split(self._offset_char)[-1]))
+        if not digits:
+            return False
         try:
-            digits = "".join(filter(str.isdigit, summary.split(self._offset_char)[-1]))
-            if not digits: return False
-            start_dt = start_time if isinstance(start_time, datetime) else dt_util.as_local(datetime.combine(start_time, datetime.min.time()))
-            return dt_util.now() >= (start_dt - timedelta(minutes=int(digits)))
-        except Exception: return False
+            offset = timedelta(minutes=int(digits))
+            return dt_util.now() >= _as_local_datetime(start_time) - offset
+        except OverflowError:  # 표현할 수 없을 만큼 큰 분
+            return False

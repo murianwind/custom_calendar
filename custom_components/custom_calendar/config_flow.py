@@ -7,6 +7,10 @@ from .const import (
     CONF_DAYS, CONF_UNIQUE_ID, DEFAULT_DAYS, MAX_DAYS, as_cal_id_list
 )
 
+# 오프셋 구분자는 빈 문자열이면 모든 제목에 들어 있는 것으로 보이므로 1자 이상만 받는다.
+OFFSET_SCHEMA = vol.All(str, vol.Length(min=1))
+
+
 class CustomCalendarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """최초 설치 시 설정 흐름."""
     VERSION = 1
@@ -26,7 +30,7 @@ class CustomCalendarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             vol.Required("name"): str,
             vol.Required(CONF_UNIQUE_ID): str,
             vol.Optional(CONF_SEARCH, default=""): str,
-            vol.Optional(CONF_OFFSET, default="!!"): str,
+            vol.Optional(CONF_OFFSET, default="!!"): OFFSET_SCHEMA,
             vol.Optional(CONF_DAYS, default=DEFAULT_DAYS): vol.All(
                 vol.Coerce(int), vol.Range(min=1, max=MAX_DAYS)
             ),
@@ -69,7 +73,7 @@ class CustomCalendarOptionsFlowHandler(config_entries.OptionsFlow):
                 selector.EntitySelectorConfig(domain=["calendar", "todo"], multiple=True)
             ),
             vol.Optional(CONF_SEARCH, default=options.get(CONF_SEARCH, "")): str,
-            vol.Optional(CONF_OFFSET, default=options.get(CONF_OFFSET, "!!")): str,
+            vol.Optional(CONF_OFFSET, default=options.get(CONF_OFFSET, "!!")): OFFSET_SCHEMA,
             vol.Optional(CONF_DAYS, default=options.get(CONF_DAYS, DEFAULT_DAYS)): vol.All(
                 vol.Coerce(int), vol.Range(min=1, max=MAX_DAYS)
             ),
