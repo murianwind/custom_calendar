@@ -1,13 +1,17 @@
 """Feature: 원본 하나가 실패해도 나머지 원본으로 일정 보여 주기
 
   Custom Calendar는 여러 원본(달력·할일목록)을 묶는다.
-  원본 하나가 조회에 실패하거나 unavailable이어도 나머지 원본의 일정은 보여야 한다.
-  조회할 수 있는 원본이 모두 실패하면, 동기화 중 값이 비었다 채워지는 깜빡임을 막기 위해
-  이전에 보이던 일정을 그대로 두고, 달력 화면에는 빈 목록을 돌려준다.
+  원본 하나가 조회에 실패하거나 unavailable/unknown이어도 나머지 원본의 일정은 보여야 한다.
+  실패한 원본은 동기화 중 값이 비었다 채워지는 깜빡임을 막기 위해, 현재 일정을 정할 때
+  그 원본에서 마지막으로 받은 일정(아직 끝나지 않은 것)을 대신 쓴다.
+  달력 화면은 요청 기간이 매번 달라 직전 값을 쓰지 않고, 정상 원본의 일정만 보여 준다.
+  계속 실패하는 원본은 경고를 한 번만 남기고, 동기화 미완료는 debug로만 남긴다.
 """
+import logging
 from datetime import date, timedelta
 
-from homeassistant.const import STATE_UNAVAILABLE
+import pytest
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
@@ -154,3 +158,147 @@ async def test_calendar_view_is_empty_when_all_sources_fail(hass: HomeAssistant,
 
     # Then 오류 없이 빈 목록이 나온다
     assert events == []
+
+
+async def test_failed_source_keeps_its_previous_event(hass: HomeAssistant, sources) -> None:
+    """Scenario: 현재 일정을 준 원본이 잠시 실패해도 그 일정이 그대로 보인다."""
+    # Given 집 달력의 치과가 현재 일정이고, 회사 달력에는 일정이 없다
+    sources.add_calendar(HOME)
+    sources.add_calendar(WORK)
+    sources.add_event(HOME, "치과", *_in_hours(2))
+    await given_custom_calendar(hass, [HOME, WORK])
+    assert _current_message(hass) == "치과"
+    # And 이제 집 달력이 동기화 중이라 조회에 실패한다
+    sources.fail(HOME, "Sync from server has not completed")
+
+    await _when_refreshed(hass)
+
+    # Then 치과가 그대로 보인다
+    assert _current_message(hass) == "치과"
+
+
+async def test_previous_event_of_failed_source_is_dropped_once_ended(
+    hass: HomeAssistant, sources, freezer
+) -> None:
+    """Scenario: 실패한 원본의 직전 일정이라도 이미 끝났으면 쓰지 않는다."""
+    # Given 집 달력의 치과(1시간 뒤 시작, 1시간짜리)가 현재 일정이고, 회사 달력에는 5시간 뒤 회의가 있다
+    sources.add_calendar(HOME)
+    sources.add_calendar(WORK)
+    sources.add_event(HOME, "치과", *_in_hours(1))
+    sources.add_event(WORK, "회의", *_in_hours(5))
+    await given_custom_calendar(hass, [HOME, WORK])
+    assert _current_message(hass) == "치과"
+    # And 집 달력이 실패하는 동안 3시간이 지나 치과가 끝났다
+    sources.fail(HOME)
+    freezer.tick(timedelta(hours=3))
+
+    await _when_refreshed(hass)
+
+    # Then 회의가 현재 일정으로 보인다
+    assert _current_message(hass) == "회의"
+
+
+@pytest.mark.parametrize("not_ready_state", [STATE_UNAVAILABLE, STATE_UNKNOWN])
+async def test_all_sources_not_ready_keeps_previous_event(
+    hass: HomeAssistant, sources, not_ready_state
+) -> None:
+    """Scenario Outline: 원본이 모두 준비되지 않은 상태가 되면 이전 일정을 그대로 둔다."""
+    # Given 집 달력의 치과가 현재 일정으로 보이고 있다
+    sources.add_calendar(HOME)
+    sources.add_event(HOME, "치과", *_in_hours(2))
+    await given_custom_calendar(hass, [HOME])
+    assert _current_message(hass) == "치과"
+    # And 이제 집 달력이 unavailable 또는 unknown이 됐다
+    hass.states.async_set(HOME, not_ready_state)
+
+    await _when_refreshed(hass)
+
+    # Then 치과가 그대로 보이고 Custom Calendar도 사용 가능하다
+    assert _current_message(hass) == "치과"
+    assert hass.states.get(ENTITY_ID).state != STATE_UNAVAILABLE
+
+
+async def test_source_removed_during_refresh_is_skipped(hass: HomeAssistant, sources) -> None:
+    """Scenario: 갱신 도중 원본 엔티티가 사라져도 나머지 원본의 일정이 반영된다."""
+    # Given 집 달력에 2시간 뒤 치과, 회사 달력에 1시간 뒤 회의가 있다
+    sources.add_calendar(HOME)
+    sources.add_calendar(WORK)
+    sources.add_event(HOME, "치과", *_in_hours(2))
+    sources.add_event(WORK, "회의", *_in_hours(1))
+    await given_custom_calendar(hass, [HOME, WORK])
+    assert _current_message(hass) == "회의"
+    # And 집 달력에 새 일정이 생겼고, 집 달력을 조회하는 순간 회사 달력이 지워진다
+    sources.add_event(HOME, "장보기", *_in_hours(0))
+    sources.remove_when_queried(HOME, WORK)
+
+    await _when_refreshed(hass)
+
+    # Then 오류 없이 집 달력의 장보기가 현재 일정으로 보인다
+    assert _current_message(hass) == "장보기"
+
+
+async def test_sync_not_completed_is_logged_only_at_debug(
+    hass: HomeAssistant, sources, caplog
+) -> None:
+    """Scenario: 동기화 미완료 실패는 경고 없이 debug로만 남는다."""
+    # Given 집 달력이 동기화 중이라 조회에 실패한다
+    sources.add_calendar(HOME)
+    sources.fail(HOME, "Sync from server has not completed")
+    caplog.set_level(logging.DEBUG, logger="custom_components.custom_calendar")
+
+    # When Custom Calendar가 갱신된다
+    await given_custom_calendar(hass, [HOME])
+
+    # Then 경고 이상의 기록은 없고 debug 기록만 있다
+    records = [r for r in caplog.records if HOME in r.getMessage()]
+    assert records
+    assert all(r.levelno == logging.DEBUG for r in records)
+
+
+async def test_repeated_failure_warns_once_until_recovered(
+    hass: HomeAssistant, sources, caplog
+) -> None:
+    """Scenario: 계속 실패하는 원본은 경고를 한 번만 남기고, 복구 뒤 다시 실패하면 또 남긴다."""
+    # Given 집 달력이 조회에 실패한다
+    sources.add_calendar(HOME)
+    sources.add_calendar(WORK)
+    sources.fail(HOME)
+    await given_custom_calendar(hass, [HOME, WORK])
+
+    # When 실패가 이어지는 동안 두 번 더 갱신된다
+    await _when_refreshed(hass)
+    await _when_refreshed(hass)
+
+    # Then 집 달력 실패 경고는 한 번뿐이다
+    assert _warnings_about(caplog, HOME) == 1
+
+    # When 집 달력이 복구됐다가 다시 실패한다
+    sources.recover(HOME)
+    await _when_refreshed(hass)
+    sources.fail(HOME)
+    await _when_refreshed(hass)
+
+    # Then 경고가 한 번 더 남는다
+    assert _warnings_about(caplog, HOME) == 2
+
+
+async def test_calendar_and_todo_events_are_merged(hass: HomeAssistant, sources) -> None:
+    """Scenario: 달력과 할일목록이 모두 성공하면 두 원본의 항목을 합쳐 가장 이른 것을 고른다."""
+    # Given 집 달력에 3시간 뒤 치과, 할일목록에 1시간 뒤 마감인 택배 받기가 있다
+    sources.add_calendar(HOME)
+    sources.add_todo_list(CHORES)
+    sources.add_event(HOME, "치과", *_in_hours(3))
+    sources.add_item(CHORES, "택배 받기", due=_in_hours(1)[0])
+
+    # When 두 원본을 묶은 Custom Calendar가 갱신된다
+    await given_custom_calendar(hass, [HOME, CHORES])
+
+    # Then 더 이른 택배 받기가 현재 일정이다
+    assert _current_message(hass) == "택배 받기"
+
+
+def _warnings_about(caplog, entity_id: str) -> int:
+    return sum(
+        1 for r in caplog.records
+        if r.levelno == logging.WARNING and entity_id in r.getMessage()
+    )

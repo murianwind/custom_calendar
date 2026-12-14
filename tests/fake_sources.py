@@ -30,6 +30,7 @@ class FakeSources:
         self._events: dict[str, list[dict]] = {}
         self._items: dict[str, list[dict]] = {}
         self._failing: dict[str, str] = {}
+        self._remove_when_queried: dict[str, str] = {}
         self.queried: list[str] = []
 
     async def async_install(self) -> None:
@@ -75,9 +76,16 @@ class FakeSources:
         """이 원본의 조회가 다시 성공한다."""
         self._failing.pop(entity_id, None)
 
+    def remove_when_queried(self, trigger_id: str, removed_id: str) -> None:
+        """trigger_id를 조회하는 순간 removed_id 원본 엔티티가 HA에서 사라진다."""
+        self._remove_when_queried[trigger_id] = removed_id
+
     def _check_call(self, call: ServiceCall) -> list[str]:
         entity_ids = list(call.data["entity_id"])
         self.queried.extend(entity_ids)
+        for entity_id in entity_ids:
+            if entity_id in self._remove_when_queried:
+                self._hass.states.async_remove(self._remove_when_queried.pop(entity_id))
         for entity_id in entity_ids:
             if entity_id in self._failing:
                 raise HomeAssistantError(self._failing[entity_id])
