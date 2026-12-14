@@ -312,11 +312,12 @@ class FilteredCalendar(CalendarEntity):
     def _check_offset(self, summary, start_time):
         """제목의 오프셋(예: "회의 !!30")으로 지금이 시작 N분 전 이후인지 판단한다.
 
-        오프셋 문자가 비어 있으면(예전 설정에서 저장된 값) 검사하지 않는다.
+        오프셋 문자가 비었거나 공백뿐이면(예전 설정에서 저장된 값) 검사하지 않는다.
+        분은 0~9 숫자만 읽는다(위첨자·원문자처럼 int()가 못 읽는 숫자 모양 문자는 버린다).
         """
-        if not self._offset_char or self._offset_char not in summary:
+        if not self._offset_char.strip() or self._offset_char not in summary:
             return False
-        digits = "".join(filter(str.isdigit, summary.split(self._offset_char)[-1]))
+        digits = "".join(filter(str.isdecimal, summary.split(self._offset_char)[-1]))
         if not digits:
             return False
         try:
