@@ -16,8 +16,11 @@ _LOGGER = logging.getLogger(__name__)
 SYNC_NOT_COMPLETED = "Sync from server has not completed"
 
 
-class AllSourcesFailed(Exception):
-    """조회할 수 있는 원본이 하나도 응답하지 못했다."""
+def _as_local_datetime(value):
+    """일정의 시작/끝(날짜 또는 시각)을 비교할 수 있는 로컬 시각으로 바꾼다."""
+    if isinstance(value, datetime):
+        return value
+    return dt_util.as_local(datetime.combine(value, datetime.min.time()))
 
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
@@ -39,6 +42,10 @@ class FilteredCalendar(CalendarEntity):
         
         self._event: CalendarEvent | None = None
         self._offset_reached = False
+        # 원본별로 마지막에 받은 항목. 원본이 잠시 실패할 때 현재 일정을 정하는 데 대신 쓴다.
+        self._last_source_events: dict[str, list[CalendarEvent]] = {}
+        # 실패 경고를 이미 남긴 원본. 복구되기 전까지 같은 경고를 반복하지 않는다.
+        self._warned_sources: set[str] = set()
 
     async def async_added_to_hass(self):
         """엔티티가 HA에 추가될 때 실행."""
@@ -114,10 +121,6 @@ class FilteredCalendar(CalendarEntity):
         """현재 HA에 존재하는(등록된) 원본 엔티티만 반환 (달력/할일목록 공통)."""
         return [pid for pid in self._parent_ids if self.hass.states.get(pid) is not None]
 
-    def _is_ready(self, entity_id):
-        """원본이 조회할 수 있는 상태인지 (unavailable/unknown이면 아직 준비되지 않음)."""
-        return self.hass.states.get(entity_id).state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
-
     @staticmethod
     def _domain(entity_id):
         return entity_id.split(".", 1)[0]
@@ -189,73 +192,81 @@ class FilteredCalendar(CalendarEntity):
             return await self._fetch_todo_events(parent_id)
         return await self._fetch_calendar_events(parent_id, start_date_time, end_date_time)
 
-    def _log_source_failure(self, parent_id, err):
+    def _report_source_failure(self, parent_id, err):
+        """원본 조회 실패를 기록한다. 동기화 미완료는 debug, 그 밖의 실패는 복구 전까지 한 번만 경고."""
         if SYNC_NOT_COMPLETED in str(err):
-            _LOGGER.debug(
-                "%s: 원본(%s)이 아직 서버와 동기화 중이라 이번에는 건너뜁니다.",
-                self.entity_id, parent_id,
-            )
+            _LOGGER.debug("%s: 원본(%s)이 아직 서버와 동기화 중이라 이번에는 건너뜁니다.", self.entity_id, parent_id)
+        elif parent_id in self._warned_sources:
+            _LOGGER.debug("%s: 원본(%s) 조회가 계속 실패합니다: %s", self.entity_id, parent_id, err)
         else:
+            self._warned_sources.add(parent_id)
             _LOGGER.warning("%s: 원본(%s) 조회 실패, 이번에는 건너뜁니다: %s", self.entity_id, parent_id, err)
 
-    async def _fetch_matching_events(self, start_date_time, end_date_time):
-        """지정된 원본(달력+할일목록)에서 검색어에 맞는 항목을 하나의 목록으로 합친다.
+    def _report_source_recovered(self, parent_id):
+        if parent_id in self._warned_sources:
+            self._warned_sources.discard(parent_id)
+            _LOGGER.info("%s: 원본(%s) 조회가 다시 성공합니다.", self.entity_id, parent_id)
 
-        원본마다 따로 조회해서, 실패하거나 unavailable/unknown인 원본만 건너뛰고
-        나머지 원본의 항목으로 목록을 만든다.
-        조회할 수 있는 원본이 하나도 응답하지 못하면 AllSourcesFailed를 던진다.
+    async def _collect_source_events(self, start_date_time, end_date_time):
+        """원본마다 따로 조회해 (원본별 항목, 실패한 원본 목록)을 돌려준다.
+
+        - 조회 도중 HA에서 사라진 원본은 실패로 보지 않고 건너뛴다.
+        - unavailable/unknown 원본은 조회하지 않고 실패로 본다.
+        - 조회 예외는 그 원본 하나의 실패로만 처리해 나머지 원본을 막지 않는다.
         """
-        available_ids = self._available_parent_ids()
-        if not available_ids:
-            return []
-
-        events = []
-        any_succeeded = False
-        for parent_id in available_ids:
-            if not self._is_ready(parent_id):
+        fetched, failed = {}, []
+        for parent_id in self._parent_ids:
+            state = self.hass.states.get(parent_id)
+            if state is None:
+                continue
+            if state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                failed.append(parent_id)
                 continue
             try:
-                events.extend(
-                    await self._fetch_source_events(parent_id, start_date_time, end_date_time)
+                fetched[parent_id] = await self._fetch_source_events(
+                    parent_id, start_date_time, end_date_time
                 )
             except Exception as err:  # 원본 하나의 실패가 나머지를 막지 않게 한다
-                self._log_source_failure(parent_id, err)
+                self._report_source_failure(parent_id, err)
+                failed.append(parent_id)
             else:
-                any_succeeded = True
+                self._report_source_recovered(parent_id)
+        return fetched, failed
 
-        if not any_succeeded:
-            raise AllSourcesFailed(available_ids)
-        return events
+    def _previous_events_of(self, parent_ids, now):
+        """실패한 원본들이 마지막으로 준 항목 중 아직 끝나지 않은 것."""
+        return [
+            ev
+            for parent_id in parent_ids
+            for ev in self._last_source_events.get(parent_id, [])
+            if _as_local_datetime(ev.end) > now
+        ]
 
     async def async_get_events(self, hass, start_date, end_date):
-        try:
-            return await self._fetch_matching_events(start_date.isoformat(), end_date.isoformat())
-        except Exception as e:
-            _LOGGER.debug("%s: async_get_events 조회 실패, 빈 목록 반환: %s", self.entity_id, e)
-            return []
+        # 달력 화면은 요청 기간이 매번 달라 직전 값을 쓰지 않고 정상 원본의 항목만 보여 준다.
+        fetched, _failed = await self._collect_source_events(start_date.isoformat(), end_date.isoformat())
+        return [ev for events in fetched.values() for ev in events]
 
     async def async_update(self):
         start = dt_util.now()
         end = start + timedelta(days=self._days)
-        try:
-            matching_events = await self._fetch_matching_events(start.isoformat(), end.isoformat())
-            if not matching_events:
-                self._event, self._offset_reached = None, False
-            else:
-                def get_sort_key(ev):
-                    if isinstance(ev.start, datetime): return ev.start
-                    return dt_util.as_local(datetime.combine(ev.start, datetime.min.time()))
-                matching_events.sort(key=get_sort_key)
-                self._event = matching_events[0]
-                self._offset_reached = self._check_offset(self._event.summary, self._event.start)
-        except AllSourcesFailed:
-            # 동기화 중 값이 비었다 채워지는 깜빡임을 막기 위해 이전 일정을 그대로 둔다.
+        fetched, failed = await self._collect_source_events(start.isoformat(), end.isoformat())
+
+        if failed and not fetched and not any(pid in self._last_source_events for pid in failed):
+            # 새로 받은 항목도, 실패한 원본의 직전 항목도 없으면 깜빡임을 막기 위해 이전 일정을 그대로 둔다.
             _LOGGER.debug(
                 "%s: 조회할 수 있는 원본이 없어 이전 일정을 유지합니다. 다음 주기에 다시 시도합니다.",
                 self.entity_id,
             )
-        except Exception as e:
-            _LOGGER.error("Update failed: %s", e)
+            return
+
+        self._last_source_events.update(fetched)
+        events = [ev for evs in fetched.values() for ev in evs] + self._previous_events_of(failed, start)
+        if not events:
+            self._event, self._offset_reached = None, False
+            return
+        self._event = min(events, key=lambda ev: _as_local_datetime(ev.start))
+        self._offset_reached = self._check_offset(self._event.summary, self._event.start)
 
     def _check_offset(self, summary, start_time):
         if self._offset_char not in summary: return False
