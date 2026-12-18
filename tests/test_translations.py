@@ -3,6 +3,13 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+from homeassistant.core import HomeAssistant
+
+from custom_components.custom_calendar.const import DOMAIN
+
+from .helpers import given_custom_calendar
+
 COMPONENT = Path(__file__).parent.parent / "custom_components" / "custom_calendar"
 TRANSLATIONS = COMPONENT / "translations"
 
@@ -53,3 +60,40 @@ def test_placeholders_match_between_languages():
 def test_strings_json_is_not_used():
     """커스텀 통합은 strings.json 을 쓰지 않는다."""
     assert not (COMPONENT / "strings.json").exists()
+
+
+# ---- 설정 화면의 입력란마다 라벨이 있어야 한다 ----
+HOME = "calendar.home"
+
+
+def _field_names(result):
+    """폼 결과의 입력란 이름 목록."""
+    return {str(marker) for marker in result["data_schema"].schema}
+
+
+@pytest.mark.parametrize("lang", ["en", "ko"])
+async def test_every_initial_setup_field_has_a_label(hass: HomeAssistant, lang) -> None:
+    """Scenario Outline: 처음 설정 화면의 모든 입력란에 라벨이 있다(없으면 내부 키 이름이 그대로 보인다)."""
+    # When 처음 설정 화면을 연다
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+
+    # Then 화면에 나오는 모든 입력란이 번역 파일의 라벨 목록에 있다
+    labels = _load(lang)["config"]["step"]["user"]["data"]
+    missing = _field_names(result) - set(labels)
+    assert not missing, f"{lang}.json 처음 설정 화면에 라벨이 없는 입력란: {sorted(missing)}"
+
+
+@pytest.mark.parametrize("lang", ["en", "ko"])
+async def test_every_options_field_has_a_label(hass: HomeAssistant, sources, lang) -> None:
+    """Scenario Outline: 구성 화면의 모든 입력란에 라벨이 있다."""
+    # Given 집 달력을 묶은 Custom Calendar가 있다
+    sources.add_calendar(HOME)
+    entry = await given_custom_calendar(hass, [HOME])
+
+    # When 구성 화면을 연다
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+
+    # Then 화면에 나오는 모든 입력란이 번역 파일의 라벨 목록에 있다
+    labels = _load(lang)["options"]["step"]["init"]["data"]
+    missing = _field_names(result) - set(labels)
+    assert not missing, f"{lang}.json 구성 화면에 라벨이 없는 입력란: {sorted(missing)}"
