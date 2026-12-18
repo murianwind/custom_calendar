@@ -150,7 +150,7 @@ logger:
 
 ## 📄 라이선스
 
-이 프로젝트는 [MIT 라이선스](LICENSE)를 따릅니다.
+이 프로젝트는 [MIT 라이선스](https://github.com/murianwind/custom_calendar/blob/main/LICENSE)를 따릅니다.
 
 ## 💬 피드백
 
