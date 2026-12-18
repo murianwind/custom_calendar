@@ -139,3 +139,42 @@ async def test_options_show_error_for_blank_offset(hass: HomeAssistant, sources,
     # And 오류가 있는 폼도 화면으로 보낼 수 있다
     serialize_like_frontend(result["data_schema"])
     assert CONF_OFFSET not in entry.options
+
+
+async def test_options_can_be_saved_after_fixing_offset(hass: HomeAssistant, sources) -> None:
+    """Scenario: 구성 화면에서 오류 문구를 본 뒤 오프셋을 고쳐 다시 제출하면 설정이 저장된다."""
+    # Given 집 달력을 묶은 Custom Calendar가 있고, 구성 화면에서 빈 오프셋으로 한 번 제출해 오류를 받았다
+    sources.add_calendar(HOME)
+    entry = await given_custom_calendar(hass, [HOME])
+    first = await hass.config_entries.options.async_init(entry.entry_id)
+    first = await hass.config_entries.options.async_configure(
+        first["flow_id"], {CONF_CAL_ID: [HOME], CONF_OFFSET: ""}
+    )
+    assert first["errors"] == OFFSET_ERROR
+
+    # When 같은 화면에서 오프셋을 고쳐 다시 제출한다
+    result = await hass.config_entries.options.async_configure(
+        first["flow_id"], {CONF_CAL_ID: [HOME], CONF_OFFSET: "#"}
+    )
+
+    # Then 설정이 저장된다
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options[CONF_OFFSET] == "#"
+
+
+async def test_initial_setup_aborts_when_unique_id_is_already_used(
+    hass: HomeAssistant, sources
+) -> None:
+    """Scenario: 이미 쓰는 고유 ID로는 유효한 오프셋이어도 항목을 또 만들지 않는다."""
+    # Given 고유 ID가 family인 Custom Calendar를 설정 화면으로 이미 만들어 두었다
+    # (실제 사용자 항목처럼 고유 ID가 항목에 등록되도록 설정 흐름을 거친다)
+    sources.add_calendar(HOME)
+    first = await _when_user_submits(hass, "!!")
+    assert first["type"] is FlowResultType.CREATE_ENTRY
+
+    # When 같은 고유 ID와 유효한 오프셋으로 처음 설정을 다시 제출하면
+    result = await _when_user_submits(hass, "!!")
+
+    # Then 중복이라서 중단된다
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
