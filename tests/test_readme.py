@@ -61,7 +61,14 @@ def test_license_link_is_valid_markdown_with_absolute_url():
 
 
 def _headings(text):
-    return re.findall(r"^(#{1,6}) (.+)$", text, flags=re.MULTILINE)
+    without_code = re.sub(r"^```.*?^```", "", text, flags=re.MULTILINE | re.DOTALL)
+    return re.findall(r"^(#{1,6}) (.+)$", without_code, flags=re.MULTILINE)
+
+
+def test_headings_ignore_comment_lines_inside_code_blocks():
+    """코드 블록 안의 '# 주석' 줄을 제목으로 잘못 읽으면 구조 비교가 오탐으로 실패한다."""
+    text = "## Real heading\n\n```yaml\n# just a comment\n```\n\n## Another\n"
+    assert [title for _, title in _headings(text)] == ["Real heading", "Another"]
 
 
 def _emoji_of(heading):
