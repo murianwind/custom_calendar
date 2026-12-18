@@ -7,6 +7,7 @@
         "data": {
           "cal_id": "Source(s) — calendars or to-do lists (multiple selectable)",
           "name": "New calendar name",
+          "unique_id": "Unique ID (becomes the entity ID, e.g. company_trip)",
           "search": "Search keyword (only matching events are shown)",
           "offset": "Offset marker (default: !! )",
           "days": "Look-ahead range (days)"
