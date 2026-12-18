@@ -15,7 +15,8 @@
     },
     "error": {
       "range_exceeded": "Range must be between 1 and {max_days} days.",
-      "no_calendars_found": "No calendar entities were found on this system."
+      "no_calendars_found": "No calendar entities were found on this system.",
+      "offset_blank": "The offset marker cannot be empty or only spaces."
     },
     "abort": {
       "already_configured": "A Custom Calendar with this Unique ID is already configured."
@@ -35,7 +36,8 @@
       }
     },
     "error": {
-      "range_exceeded": "Range must be between 1 and {max_days} days."
+      "range_exceeded": "Range must be between 1 and {max_days} days.",
+      "offset_blank": "The offset marker cannot be empty or only spaces."
     }
   }
 }
