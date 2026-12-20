@@ -15,9 +15,9 @@ FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
 def _refs_in(workflow, action):
-    """워크플로 하나에서 지정한 액션의 @ 뒤 참조 목록."""
+    """워크플로 하나에서 지정한 액션의 @ 뒤 참조 목록(빈 파일은 None으로 읽힌다)."""
     refs = []
-    for job in workflow.get("jobs", {}).values():
+    for job in (workflow or {}).get("jobs", {}).values():
         for step in job.get("steps", []):
             name, _, ref = step.get("uses", "").partition("@")
             if name == action:
@@ -74,3 +74,10 @@ def test_dependabot_updates_github_actions():
     }
     assert "github-actions" in ecosystems
     assert ecosystems["github-actions"].get("schedule", {}).get("interval")
+
+
+def test_empty_workflow_file_yields_no_refs():
+    """Given 비어 있거나 주석만 있는 워크플로 파일(yaml.safe_load가 None을 돌려줌)
+    When 액션 참조를 찾으면
+    Then 예외 없이 빈 목록을 돌려준다."""
+    assert _refs_in(yaml.safe_load("# 주석만 있음\n"), HASSFEST_ACTION) == []
