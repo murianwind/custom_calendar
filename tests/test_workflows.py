@@ -11,17 +11,43 @@ HASSFEST_ACTION = "home-assistant/actions/hassfest"
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
+def _refs_in(workflow, action):
+    """워크플로 하나에서 지정한 액션의 @ 뒤 참조 목록."""
+    refs = []
+    for job in workflow.get("jobs", {}).values():
+        for step in job.get("steps", []):
+            name, _, ref = step.get("uses", "").partition("@")
+            if name == action:
+                refs.append(ref)
+    return refs
+
+
 def _action_refs(action):
     """모든 워크플로에서 지정한 액션의 @ 뒤 참조 목록."""
-    refs = []
-    for path in WORKFLOWS.glob("*.yml"):
-        workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
-        for job in workflow.get("jobs", {}).values():
-            for step in job.get("steps", []):
-                name, _, ref = step.get("uses", "").partition("@")
-                if name == action:
-                    refs.append(ref)
-    return refs
+    return [
+        ref
+        for path in WORKFLOWS.glob("*.yml")
+        for ref in _refs_in(yaml.safe_load(path.read_text(encoding="utf-8")), action)
+    ]
+
+
+def test_local_or_unversioned_actions_are_skipped():
+    """Given 로컬 액션(./)이나 @ 없는 uses, uses 없는 run 스텝이 섞인 워크플로
+    When hassfest 참조를 찾으면
+    Then 예외 없이 건너뛰고 hassfest 참조만 돌려준다."""
+    workflow = {
+        "jobs": {
+            "check": {
+                "steps": [
+                    {"uses": "./.github/actions/local"},
+                    {"uses": "docker://alpine"},
+                    {"run": "echo hi"},
+                    {"uses": f"{HASSFEST_ACTION}@{'a' * 40}"},
+                ]
+            }
+        }
+    }
+    assert _refs_in(workflow, HASSFEST_ACTION) == ["a" * 40]
 
 
 def test_hassfest_action_is_pinned_to_full_commit_sha():
