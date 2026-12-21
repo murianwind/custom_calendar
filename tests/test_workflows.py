@@ -90,14 +90,29 @@ HA_TEST_PLUGIN = "pytest-homeassistant"
 MIN_TEST_PYTHON = (3, 14)
 
 
-def _requirement_line(name):
-    """requirements_test.txt에서 이름이 name인 줄(주석 제외)을 찾는다."""
+PYTHON_VERSION = re.compile(r"^(\d+)\.(\d+)(\.\d+)?$")
+
+
+def _find_requirement(name, lines):
+    """요구 줄 목록에서 이름이 name인 줄(주석 제외, [추가 묶음] 표기 허용)을 찾는다."""
     pattern = re.compile(rf"^{re.escape(name)}(\[[^\]]*\])?\s*([<>=!~].*)?$")
-    for raw in REQUIREMENTS_TEST.read_text(encoding="utf-8").splitlines():
+    for raw in lines:
         line = raw.split("#", 1)[0].strip()
         if pattern.match(line):
             return line
     return None
+
+
+def _requirement_line(name):
+    """requirements_test.txt에서 이름이 name인 줄을 찾는다."""
+    return _find_requirement(name, REQUIREMENTS_TEST.read_text(encoding="utf-8").splitlines())
+
+
+def _python_major_minor(version):
+    """python-version 값("3.14", "3.14.2")을 (주, 부) 버전으로 읽는다."""
+    match = PYTHON_VERSION.match(version)
+    assert match, f"python-version을 숫자 버전으로 읽을 수 없다: {version}"
+    return int(match.group(1)), int(match.group(2))
 
 
 def test_tests_follow_latest_home_assistant():
@@ -124,4 +139,33 @@ def test_tests_workflow_uses_python_for_latest_home_assistant():
     ]
     assert versions, "python-version을 정한 단계가 없다"
     for version in versions:
-        assert tuple(int(part) for part in version.split(".")[:2]) >= MIN_TEST_PYTHON, version
+        assert _python_major_minor(version) >= MIN_TEST_PYTHON, version
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["pytest-homeassistant>=2026.12.0", "pytest-homeassistant[bluetooth]>=2026.12.0  # 주석"],
+)
+def test_requirement_line_matches_with_or_without_extras(line):
+    """Given 추가 묶음([bluetooth]) 표기가 있거나 없는 요구 줄
+    When 이름으로 줄을 찾으면
+    Then 주석을 뺀 그 줄을 돌려주고, 이름이 앞부분만 같은 다른 패키지는 고르지 않는다."""
+    lines = ["pytest-homeassistant-custom-component==0.13.316", line]
+    assert _find_requirement(HA_TEST_PLUGIN, lines) == line.split("#", 1)[0].strip()
+
+
+@pytest.mark.parametrize("version, expected", [("3.14", (3, 14)), ("3.14.2", (3, 14))])
+def test_python_version_is_read_as_major_minor(version, expected):
+    """Given "3.14"나 "3.14.2" 형식의 python-version
+    When 버전을 읽으면
+    Then (주, 부) 버전으로 비교할 수 있다."""
+    assert _python_major_minor(version) == expected
+
+
+@pytest.mark.parametrize("version", ["${{ matrix.python }}", "3.x"])
+def test_unreadable_python_version_fails_with_clear_message(version):
+    """Given 표현식이나 3.x처럼 숫자로 읽을 수 없는 python-version
+    When 버전을 읽으면
+    Then ValueError가 아니라 어떤 값을 읽지 못했는지 알려 주는 실패가 난다."""
+    with pytest.raises(AssertionError, match="python-version"):
+        _python_major_minor(version)
