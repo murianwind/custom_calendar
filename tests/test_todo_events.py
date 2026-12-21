@@ -115,8 +115,11 @@ async def test_only_items_overlapping_requested_range_are_returned(
 
 
 @pytest.fixture
-def morning_of_dec_14(freezer):
-    """Given 지금은 12월 14일 오전 9시다."""
+def morning_of_dec_14(hass, freezer):
+    """Given 지금은 12월 14일 오전 9시다.
+
+    hass를 먼저 받아 HA 시간대가 정해진 뒤 그 시간대의 9시로 옮긴다
+    (hass보다 먼저 실행되면 기본 시간대(UTC)의 9시가 된다)."""
     freezer.move_to(datetime(2026, 12, 14, 9, 0, tzinfo=dt_util.get_default_time_zone()))
 
 

@@ -81,3 +81,47 @@ def test_empty_workflow_file_yields_no_refs():
     When 액션 참조를 찾으면
     Then 예외 없이 빈 목록을 돌려준다."""
     assert _refs_in(yaml.safe_load("# 주석만 있음\n"), HASSFEST_ACTION) == []
+
+
+REQUIREMENTS_TEST = ROOT / "requirements_test.txt"
+TESTS_WORKFLOW = WORKFLOWS / "tests.yml"
+HA_TEST_PLUGIN = "pytest-homeassistant"
+# 공식 pytest-homeassistant가 요구하는 가장 낮은 Python
+MIN_TEST_PYTHON = (3, 14)
+
+
+def _requirement_line(name):
+    """requirements_test.txt에서 이름이 name인 줄(주석 제외)을 찾는다."""
+    pattern = re.compile(rf"^{re.escape(name)}(\[[^\]]*\])?\s*([<>=!~].*)?$")
+    for raw in REQUIREMENTS_TEST.read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if pattern.match(line):
+            return line
+    return None
+
+
+def test_tests_follow_latest_home_assistant():
+    """Given 테스트 의존성 목록
+    When HA 테스트 도구 줄을 읽으면
+    Then 공식 pytest-homeassistant를 하한(>=)만으로 받아 상한 없이 최신 HA로 테스트해야 한다."""
+    line = _requirement_line(HA_TEST_PLUGIN)
+    assert line, f"{HA_TEST_PLUGIN}이 requirements_test.txt에 없다"
+    assert ">=" in line, f"하한이 없다: {line}"
+    assert not re.search(r"<|==|~=", line), f"상한이나 고정이 있다: {line}"
+    assert _requirement_line("pytest-homeassistant-custom-component") is None
+
+
+def test_tests_workflow_uses_python_for_latest_home_assistant():
+    """Given 테스트 워크플로
+    When setup-python의 python-version을 읽으면
+    Then 최신 HA 테스트 도구가 요구하는 Python 이상이어야 한다."""
+    workflow = yaml.safe_load(TESTS_WORKFLOW.read_text(encoding="utf-8"))
+    versions = [
+        str(step["with"]["python-version"])
+        for job in workflow["jobs"].values()
+        for step in job.get("steps", [])
+        if "python-version" in step.get("with", {})
+    ]
+    assert versions, "python-version을 정한 단계가 없다"
+    for version in versions:
+        assert tuple(int(part) for part in version.split(".")[:2]) >= MIN_TEST_PYTHON, version
