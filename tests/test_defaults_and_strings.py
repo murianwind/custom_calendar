@@ -58,6 +58,31 @@ async def test_calendar_without_saved_values_uses_shared_defaults(hass: HomeAssi
     assert entity._days == DEFAULT_DAYS
 
 
+async def test_options_form_shows_shared_defaults(hass: HomeAssistant, sources) -> None:
+    """Scenario: 오프셋·기간 없이 저장된 항목의 구성 화면은 const.py의 기본값을 채운다."""
+    # Given 오프셋과 기간 없이 저장된 Custom Calendar가 있다
+    sources.add_calendar(HOME)
+    entry = await given_custom_calendar(hass, [HOME])
+
+    # When 구성 화면을 열면
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+
+    # Then 오프셋은 DEFAULT_OFFSET이 미리 채워지고, 기간 기본값은 DEFAULT_DAYS다
+    offset = next(m for m in result["data_schema"].schema if m == CONF_OFFSET)
+    assert (offset.description or {}).get("suggested_value") == DEFAULT_OFFSET
+    assert _default_of(result, CONF_DAYS) == DEFAULT_DAYS
+
+
+@pytest.mark.parametrize("lang", ["en", "ko"])
+@pytest.mark.parametrize("section, step", [("config", "user"), ("options", "init")])
+def test_offset_label_shows_shared_default(lang, section, step):
+    """Given 번역 파일의 오프셋 입력란 라벨
+    Then 라벨에 적힌 기본값이 DEFAULT_OFFSET과 같다(기본값을 바꾸면 라벨도 함께 고친다)."""
+    data = json.loads((COMPONENT / "translations" / f"{lang}.json").read_text(encoding="utf-8"))
+    label = data[section]["step"][step]["data"][CONF_OFFSET]
+    assert DEFAULT_OFFSET in label, f"{lang}.json {section} 오프셋 라벨: {label}"
+
+
 @pytest.mark.parametrize("name", ["calendar.py", "config_flow.py"])
 def test_default_values_are_not_repeated_as_literals(name):
     """Given 엔티티와 설정 화면 코드
