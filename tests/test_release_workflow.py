@@ -71,8 +71,12 @@ class StepRunner:
         self.responses = {}
 
     def set_manifest_version(self, version):
+        """복사한 manifest 의 version 을 저장소의 지금 버전과 상관없이 정한다."""
         path = self.workdir / MANIFEST
-        path.write_text(path.read_text(encoding="utf-8").replace('"version": "1.3.0"', f'"version": "{version}"'))
+        text, count = re.subn(
+            r'("version"\s*:\s*")[^"]*(")', rf"\g<1>{version}\g<2>", path.read_text(encoding="utf-8"))
+        assert count == 1, "manifest 에 version 이 하나가 아니다"
+        path.write_text(text, encoding="utf-8")
 
     def run(self, step_id, **env):
         (self.fake_dir / "responses.json").write_text(json.dumps(self.responses))
@@ -359,6 +363,7 @@ def test_manifest_version_is_the_only_change(runner):
     """Given manifest 버전 1.3.0
     When 1.3.1 로 버전을 수정하면
     Then version 값만 바뀌고 나머지 글자는 그대로다."""
+    runner.set_manifest_version("1.3.0")
     before = (runner.workdir / MANIFEST).read_text(encoding="utf-8")
     result = runner.run("bump", OLD_VERSION="1.3.0", VERSION="1.3.1")
     assert result.returncode == 0, result.stderr
@@ -426,3 +431,19 @@ def test_main_move_failure_explains_what_to_do(runner):
     result = runner.run("move_main", TARGET="b" * 40, TAG="v1.3.1")
     assert result.returncode != 0
     assert "1.3.1" in result.stdout
+
+
+# ---------- 테스트 준비 자체 ----------
+
+def test_steps_work_whatever_the_repository_manifest_version_is(runner):
+    """Given 저장소 manifest 버전이 1.3.0 이 아니다(릴리스로 올라간 뒤 등, 여기서는 9.9.9)
+    When 테스트가 manifest 버전을 1.3.0 으로 정하고 새 버전 계산과 버전 수정을 실행하면
+    Then 저장소 버전과 상관없이 정한 버전에서 계산하고 바꾼다."""
+    path = runner.workdir / MANIFEST
+    path.write_text(re.sub(r'"version": "[^"]*"', '"version": "9.9.9"', path.read_text(encoding="utf-8")))
+    runner.set_manifest_version("1.3.0")
+    runner.responses[RELEASES_KEY] = _release_list(("v1.3.0", False, False))
+    assert runner.run("version", BUMP="patch").returncode == 0
+    assert runner.outputs()["version"] == "1.3.1"
+    assert runner.run("bump", OLD_VERSION="1.3.0", VERSION="1.3.1").returncode == 0
+    assert json.loads(path.read_text(encoding="utf-8"))["version"] == "1.3.1"
