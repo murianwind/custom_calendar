@@ -97,3 +97,17 @@ async def test_every_options_field_has_a_label(hass: HomeAssistant, sources, lan
     labels = _load(lang)["options"]["step"]["init"]["data"]
     missing = _field_names(result) - set(labels)
     assert not missing, f"{lang}.json 구성 화면에 라벨이 없는 입력란: {sorted(missing)}"
+
+
+@pytest.mark.parametrize("lang", ["en", "ko"])
+def test_every_flow_error_has_a_message(lang):
+    """Given 설정 흐름이 폼 오류로 돌려주는 키(ERROR_*)
+    When 번역 파일의 오류 문구를 읽으면
+    Then 처음 설정 화면에 모든 키의 문구가 있다(없으면 화면에 키 이름이 그대로 보인다).
+    And 구성 화면은 고유 ID를 묻지 않으므로 그 오류를 뺀 나머지 문구가 있다."""
+    from custom_components.custom_calendar import config_flow
+
+    errors = {value for name, value in vars(config_flow).items() if name.startswith("ERROR_")}
+    data = _load(lang)
+    assert not errors - set(data["config"]["error"]), lang
+    assert not errors - {config_flow.ERROR_UNIQUE_ID_TAKEN} - set(data["options"]["error"]), lang
