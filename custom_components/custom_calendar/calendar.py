@@ -9,7 +9,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util, slugify
 from .const import (
     CONF_CAL_ID, CONF_SEARCH, CONF_OFFSET,
-    CONF_DAYS, CONF_UNIQUE_ID, MAX_DAYS, SIGNAL_REFRESH, TODO_EVENT_DURATION_MINUTES,
+    CONF_DAYS, CONF_UNIQUE_ID, DEFAULT_DAYS, DEFAULT_OFFSET, MAX_DAYS, SIGNAL_REFRESH, TODO_EVENT_DURATION_MINUTES,
     as_cal_id_list,
 )
 
@@ -36,8 +36,8 @@ class FilteredCalendar(CalendarEntity):
         self._parent_ids = as_cal_id_list(data[CONF_CAL_ID])
         self._attr_name = data["name"]
         self._search = data.get(CONF_SEARCH, "").lower()
-        self._offset_char = data.get(CONF_OFFSET, "!!")
-        self._days = min(data.get(CONF_DAYS, 30), MAX_DAYS)
+        self._offset_char = data.get(CONF_OFFSET, DEFAULT_OFFSET)
+        self._days = min(data.get(CONF_DAYS, DEFAULT_DAYS), MAX_DAYS)
         self._attr_unique_id = data.get(CONF_UNIQUE_ID, entry_id)
         self.entity_id = f"calendar.{slugify(self._attr_unique_id)}"
         

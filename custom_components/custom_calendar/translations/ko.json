@@ -15,8 +15,6 @@
       }
     },
     "error": {
-      "range_exceeded": "범위는 1~{max_days}일 사이여야 합니다.",
-      "no_calendars_found": "시스템에 등록된 달력 엔티티를 찾을 수 없습니다.",
       "offset_blank": "오프셋 구분자는 비우거나 공백만 입력할 수 없습니다.",
       "source_loop": "Custom Calendar는 자기 자신을 원본으로 쓸 수 없습니다(다른 Custom Calendar를 거쳐 돌아오는 경우 포함).",
       "unique_id_taken": "이 고유 ID로 만들어질 엔티티 ID를 이미 다른 엔티티가 쓰고 있습니다. 다른 고유 ID를 입력하세요."
@@ -39,9 +37,14 @@
       }
     },
     "error": {
-      "range_exceeded": "범위는 1~{max_days}일 사이여야 합니다.",
       "offset_blank": "오프셋 구분자는 비우거나 공백만 입력할 수 없습니다.",
       "source_loop": "Custom Calendar는 자기 자신을 원본으로 쓸 수 없습니다(다른 Custom Calendar를 거쳐 돌아오는 경우 포함)."
+    }
+  },
+  "services": {
+    "refresh": {
+      "name": "새로고침",
+      "description": "원본 달력과 할일 목록을 즉시 다시 읽어 모든 Custom Calendar 엔티티를 갱신합니다."
     }
   }
 }
