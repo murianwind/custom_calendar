@@ -1,3 +1,2 @@
-refresh:
-  name: "새로고침 (Refresh)"
-  description: "원본 달력으로부터 데이터를 즉시 다시 읽어와 모든 Custom Calendar 엔티티를 강제로 업데이트합니다."
+# 이름과 설명은 translations/<언어>.json의 services.refresh에 있다.
+refresh: {}

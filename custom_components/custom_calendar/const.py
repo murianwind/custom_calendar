@@ -6,6 +6,7 @@ CONF_DAYS = "days"
 CONF_UNIQUE_ID = "unique_id"
 
 DEFAULT_DAYS = 30
+DEFAULT_OFFSET = "!!"  # 일정 제목에서 미리 알림 분을 찾는 표시 (예: "회의 !!30")
 MAX_DAYS = 365
 TODO_EVENT_DURATION_MINUTES = 30  # 마감 '시각'이 있는 할일 항목을 캘린더 이벤트로 만들 때의 길이
 

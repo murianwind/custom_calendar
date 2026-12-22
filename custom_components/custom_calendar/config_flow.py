@@ -5,7 +5,7 @@ from homeassistant.helpers import entity_registry as er, selector
 from homeassistant.util import slugify
 from .const import (
     DOMAIN, CONF_CAL_ID, CONF_SEARCH, CONF_OFFSET, 
-    CONF_DAYS, CONF_UNIQUE_ID, DEFAULT_DAYS, MAX_DAYS, as_cal_id_list
+    CONF_DAYS, CONF_UNIQUE_ID, DEFAULT_DAYS, DEFAULT_OFFSET, MAX_DAYS, as_cal_id_list
 )
 
 ERROR_OFFSET_BLANK = "offset_blank"
@@ -104,7 +104,7 @@ class CustomCalendarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             vol.Required("name"): str,
             vol.Required(CONF_UNIQUE_ID): str,
             vol.Optional(CONF_SEARCH, default=""): str,
-            vol.Optional(CONF_OFFSET, default="!!"): str,
+            vol.Optional(CONF_OFFSET, default=DEFAULT_OFFSET): str,
             vol.Optional(CONF_DAYS, default=DEFAULT_DAYS): vol.All(
                 vol.Coerce(int), vol.Range(min=1, max=MAX_DAYS)
             ),
@@ -179,7 +179,7 @@ class CustomCalendarOptionsFlowHandler(config_entries.OptionsFlow):
         # 오류로 다시 보여 줄 때는 입력한 값을, 처음 열 때는 저장된 값을 채워 둔다.
         suggested = user_input if user_input is not None else {
             CONF_SEARCH: options.get(CONF_SEARCH, ""),
-            CONF_OFFSET: options.get(CONF_OFFSET, "!!"),
+            CONF_OFFSET: options.get(CONF_OFFSET, DEFAULT_OFFSET),
         }
         data_schema = self.add_suggested_values_to_schema(data_schema, suggested)
 

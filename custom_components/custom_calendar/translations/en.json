@@ -15,8 +15,6 @@
       }
     },
     "error": {
-      "range_exceeded": "Range must be between 1 and {max_days} days.",
-      "no_calendars_found": "No calendar entities were found on this system.",
       "offset_blank": "The offset marker cannot be empty or only spaces.",
       "source_loop": "A Custom Calendar cannot use itself as a source, directly or through another Custom Calendar.",
       "unique_id_taken": "This Unique ID becomes an entity ID that is already in use. Choose another Unique ID."
@@ -39,9 +37,14 @@
       }
     },
     "error": {
-      "range_exceeded": "Range must be between 1 and {max_days} days.",
       "offset_blank": "The offset marker cannot be empty or only spaces.",
       "source_loop": "A Custom Calendar cannot use itself as a source, directly or through another Custom Calendar."
+    }
+  },
+  "services": {
+    "refresh": {
+      "name": "Refresh",
+      "description": "Reads the source calendars and to-do lists again right away and updates every Custom Calendar entity."
     }
   }
 }
