@@ -147,6 +147,58 @@ async def test_options_reject_self_as_source(hass: HomeAssistant, sources) -> No
     assert CONF_CAL_ID not in entry.options
 
 
+async def test_options_drop_saved_self_source_from_prefilled_value(
+    hass: HomeAssistant, sources
+) -> None:
+    """Scenario: 자기 자신을 원본으로 저장한 예전 항목은 구성 화면을 열 때 자기 원본을 빼고 채워, 그대로 저장할 수 있다."""
+    # Given 원본이 [집 달력, 자기 자신]으로 저장된 family가 있다
+    sources.add_calendar(HOME)
+    entry = await given_custom_calendar(hass, [HOME, FAMILY])
+
+    # When 구성 화면을 열고 채워진 원본 그대로 제출하면
+    result = await _open_options(hass, entry)
+    prefilled = _marker(result, CONF_CAL_ID).default()
+    assert prefilled == [HOME]
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_CAL_ID: prefilled, CONF_OFFSET: "!!"}
+    )
+    await hass.async_block_till_done()
+
+    # Then 집 달력만 원본으로 저장된다
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options[CONF_CAL_ID] == [HOME]
+
+
+async def test_options_with_only_self_source_ask_for_a_new_source(hass: HomeAssistant, sources) -> None:
+    """Scenario: 원본이 자기 자신뿐이던 예전 항목은 구성 화면에서 원본을 미리 채우지 않아 새로 고르게 한다."""
+    # Given 원본이 자기 자신뿐인 family가 있다
+    sources.add_calendar(HOME)
+    entry = await given_custom_calendar(hass, [FAMILY])
+
+    # When 구성 화면을 열면
+    result = await _open_options(hass, entry)
+
+    # Then 원본 입력란은 빈 기본값 없이 필수로 남아 화면에서 원본을 골라야 저장된다
+    marker = _marker(result, CONF_CAL_ID)
+    assert not callable(marker.default)
+    serialize_like_frontend(result["data_schema"])
+
+
+async def test_options_can_break_existing_mutual_sources(hass: HomeAssistant, sources) -> None:
+    """Scenario: 이미 서로를 원본으로 저장한 두 항목도 한쪽에서 상대를 빼면 저장된다."""
+    # Given family는 trip을, trip은 family를 원본으로 저장해 두었다
+    sources.add_calendar(HOME)
+    family = await given_custom_calendar(hass, [TRIP])
+    await given_custom_calendar(hass, [FAMILY], unique_id="trip")
+
+    # When family에서 trip을 빼고 집 달력만 골라 제출하면
+    result = await _submit_options(hass, family, {CONF_CAL_ID: [HOME], CONF_OFFSET: "!!"})
+
+    # Then 저장된다
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert family.options[CONF_CAL_ID] == [HOME]
+
+
 async def test_options_reject_mutual_sources(hass: HomeAssistant, sources) -> None:
     """Scenario: 서로를 원본으로 고르게 되는 설정은 받지 않는다."""
     # Given family는 집 달력을, trip은 family를 원본으로 쓴다

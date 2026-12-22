@@ -152,13 +152,20 @@ class CustomCalendarOptionsFlowHandler(config_entries.OptionsFlow):
 
         # 기존 설정값(data)과 수정값(options) 병합 (self._entry 사용)
         options = {**self._entry.data, **self._entry.options}
-        # 1.0.x에서 넘어온 문자열 cal_id도 다중 선택 UI에 맞게 리스트로 변환
-        current_cal_ids = as_cal_id_list(options.get(CONF_CAL_ID))
+        # 1.0.x에서 넘어온 문자열 cal_id도 다중 선택 UI에 맞게 리스트로 변환.
+        # 예전에 자기 자신을 원본으로 저장했으면 선택기가 제외하는 값이라 그대로 채우면 제출이
+        # 거절되므로 빼고 채운다. 남는 원본이 없으면 기본값 없이 두어 화면에서 새로 고르게 한다.
+        current_cal_ids = [
+            cal_id for cal_id in as_cal_id_list(options.get(CONF_CAL_ID)) if cal_id != own_entity_id
+        ]
+        cal_id_key = (
+            vol.Required(CONF_CAL_ID, default=current_cal_ids) if current_cal_ids else vol.Required(CONF_CAL_ID)
+        )
 
         # 검색어와 오프셋은 기본값(default)이 아니라 미리 채운 값(suggested_value)으로 둔다.
         # 기본값으로 두면 입력란을 비워 제출할 때 이전 값이 다시 채워진다.
         data_schema = vol.Schema({
-            vol.Required(CONF_CAL_ID, default=current_cal_ids): selector.EntitySelector(
+            cal_id_key: selector.EntitySelector(
                 selector.EntitySelectorConfig(
                     domain=["calendar", "todo"], multiple=True, exclude_entities=[own_entity_id]
                 )
