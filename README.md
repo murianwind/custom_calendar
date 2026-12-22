@@ -45,10 +45,10 @@ Custom Calendar creates a dedicated calendar entity that collects only the event
 
 | Field | Description |
 | :--- | :--- |
-| Source(s) | One or more calendars and/or to-do lists to read from. |
+| Source(s) | One or more calendars and/or to-do lists to read from. Another Custom Calendar can be a source, but a Custom Calendar cannot read from itself, directly or through another Custom Calendar. |
 | Name | Display name of the new calendar, for example `Business trips`. |
-| Unique ID | Becomes the entity ID. `company_trip` creates `calendar.company_trip`. An ID that is already in use is rejected. |
-| Search keyword | Only items whose title contains it are shown. Empty means all items. The same keyword is applied to every selected source. |
+| Unique ID | Becomes the entity ID. `company_trip` creates `calendar.company_trip`. An ID that is already in use is rejected, including one that only differs in spelling and becomes the same entity ID (`Company Trip` when `company_trip` exists). |
+| Search keyword | Only items whose title contains it are shown. Empty means all items (clearing it in **Configure** also returns to all items). The same keyword is applied to every selected source. |
 | Offset marker | The symbol used for offset alerts. Default: `!!`. It cannot be empty or only spaces. |
 | Look-ahead range | How many days ahead to look for the current or next event. Default 30, maximum 365. |
 

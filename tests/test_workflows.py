@@ -169,3 +169,15 @@ def test_unreadable_python_version_fails_with_clear_message(version):
     Then ValueError가 아니라 어떤 값을 읽지 못했는지 알려 주는 실패가 난다."""
     with pytest.raises(AssertionError, match="python-version"):
         _python_major_minor(version)
+
+
+@pytest.mark.parametrize("path", sorted(WORKFLOWS.glob("*.yml")), ids=lambda p: p.name)
+def test_every_workflow_limits_github_token_permissions(path):
+    """Given 저장소의 워크플로 파일
+    When 최상위 설정을 읽으면
+    Then permissions를 선언해 GITHUB_TOKEN이 저장소 기본 권한(쓰기일 수 있음)으로 발급되지 않아야 한다."""
+    workflow = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    assert "permissions" in workflow, f"{path.name}에 최상위 permissions 선언이 없다"
+    permissions = workflow["permissions"]
+    assert permissions in ({}, None) or isinstance(permissions, dict), permissions
+    assert "write" not in (permissions or {}).values(), f"{path.name}에 쓰기 권한이 있다: {permissions}"
