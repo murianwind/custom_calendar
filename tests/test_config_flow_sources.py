@@ -170,7 +170,7 @@ async def test_options_drop_saved_self_source_from_prefilled_value(
 
 
 async def test_options_with_only_self_source_ask_for_a_new_source(hass: HomeAssistant, sources) -> None:
-    """Scenario: 원본이 자기 자신뿐이던 예전 항목은 구성 화면에서 원본을 미리 채우지 않아 새로 고르게 한다."""
+    """Scenario: 원본이 자기 자신뿐이던 예전 항목은 구성 화면에서 원본을 미리 채우지 않고, 새로 고른 원본으로 저장한다."""
     # Given 원본이 자기 자신뿐인 family가 있다
     sources.add_calendar(HOME)
     entry = await given_custom_calendar(hass, [FAMILY])
@@ -178,10 +178,20 @@ async def test_options_with_only_self_source_ask_for_a_new_source(hass: HomeAssi
     # When 구성 화면을 열면
     result = await _open_options(hass, entry)
 
-    # Then 원본 입력란은 빈 기본값 없이 필수로 남아 화면에서 원본을 골라야 저장된다
+    # Then 원본 입력란은 빈 기본값 없이 필수로 남는다
     marker = _marker(result, CONF_CAL_ID)
     assert not callable(marker.default)
     serialize_like_frontend(result["data_schema"])
+
+    # When 화면에서 집 달력을 골라 제출하면
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_CAL_ID: [HOME], CONF_OFFSET: "!!"}
+    )
+    await hass.async_block_till_done()
+
+    # Then 집 달력만 원본으로 저장된다
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options[CONF_CAL_ID] == [HOME]
 
 
 async def test_options_can_break_existing_mutual_sources(hass: HomeAssistant, sources) -> None:
