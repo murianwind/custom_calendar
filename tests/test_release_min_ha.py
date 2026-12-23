@@ -180,31 +180,46 @@ def test_pre_release_only_asks_for_a_stable_ha(runner):
 
 # ---------- 복구 PR 과 바뀐 내용 확인 ----------
 
-def _changes_after_recovery(runner, hacs_now):
-    """지난 릴리스 뒤 manifest.json(version)과 hacs.json 만 바뀌었다(main 옮기기 실패 뒤 복구 PR)."""
-    runner.responses[_compare_key("v1.3.0")] = {"files": [{"filename": MANIFEST}, {"filename": "hacs.json"}]}
+def _changes_since_tag(runner, hacs_at_tag, hacs_now, files=(MANIFEST, "hacs.json")):
+    """지난 릴리스(v1.3.0, 그 태그의 hacs.json 은 hacs_at_tag) 뒤 files 만 바뀌었고 지금 hacs.json 은 hacs_now 다.
+    manifest.json 은 version 말고 같다."""
+    runner.responses[_compare_key("v1.3.0")] = {"files": [{"filename": name} for name in files]}
     manifest = json.loads((ROOT / MANIFEST).read_text(encoding="utf-8"))
     runner.responses[_manifest_at_tag_key("v1.3.0")] = json.dumps(manifest | {"version": "1.2.9"})
-    runner.responses[_hacs_at_tag_key("v1.3.0")] = json.dumps({**HACS, "homeassistant": "2026.11.0"})
+    runner.responses[_hacs_at_tag_key("v1.3.0")] = json.dumps(hacs_at_tag)
     (runner.workdir / "hacs.json").write_text(json.dumps(hacs_now, indent=2) + "\n", encoding="utf-8")
     return runner.run("changes", SHA=SHA, PREV_TAG="v1.3.0")
 
 
-def test_recovery_pr_alone_is_not_a_change(runner):
-    """Given 복구 PR 로 manifest 버전과 hacs.json 의 homeassistant 만 바뀌었다
+@pytest.mark.parametrize(
+    "at_tag, now, files, stops",
+    [
+        # 복구 PR: 태그의 버전 커밋과 같은 값(manifest version, hacs.json homeassistant)을 main 에 넣었다
+        ({**HACS, "homeassistant": "2026.12.0"}, {**HACS, "homeassistant": "2026.12.0"}, (MANIFEST, "hacs.json"), True),
+        # main 옮기기만 실패: 바뀐 파일이 없고 main 의 hacs.json 에는 아직 값이 없다
+        ({**HACS, "homeassistant": "2026.12.0"}, dict(HACS), (), True),
+        # main 옮기기만 실패: main 의 값이 태그보다 낮다
+        ({**HACS, "homeassistant": "2026.12.0"}, {**HACS, "homeassistant": "2026.11.0"}, (), True),
+        # 최소 HA 만 손으로 지난 릴리스보다 올렸다(코드 변경 없이 낮은 HA 업데이트 막기)
+        ({**HACS, "homeassistant": "2026.11.0"}, {**HACS, "homeassistant": "2026.12.0"}, ("hacs.json",), False),
+        # 지난 릴리스엔 값이 없었는데 손으로 넣었다
+        (dict(HACS), {**HACS, "homeassistant": "2026.12.0"}, ("hacs.json",), False),
+        # homeassistant 말고 다른 값(name)도 바뀌었다
+        ({**HACS, "homeassistant": "2026.12.0"}, {**HACS, "name": "Calendar", "homeassistant": "2026.12.0"},
+         (MANIFEST, "hacs.json"), False),
+    ],
+    ids=["복구-PR", "main-이동만-실패-값없음", "main-이동만-실패-낮은값", "최소HA만-올림", "최소HA-처음-넣음", "다른-값-바뀜"],
+)
+def test_hacs_json_change_counts_only_when_meaningful(runner, at_tag, now, files, stops):
+    """Given 지난 릴리스 뒤 manifest.json·hacs.json 만 바뀌었거나 바뀐 파일이 없다
     When 바뀐 내용 확인 단계를 실행하면
-    Then 같은 내용으로 다시 릴리스하지 않고 멈춘다."""
-    result = _changes_after_recovery(runner, {**HACS, "homeassistant": "2026.12.0"})
-    assert result.returncode != 0
-    assert "바뀐 내용이 없습니다" in result.stdout
-
-
-def test_other_hacs_json_change_is_a_change(runner):
-    """Given hacs.json 에서 homeassistant 말고 다른 값(name)도 바뀌었다
-    When 바뀐 내용 확인 단계를 실행하면
-    Then 통과한다."""
-    result = _changes_after_recovery(runner, {**HACS, "name": "Calendar", "homeassistant": "2026.12.0"})
-    assert result.returncode == 0, result.stdout + result.stderr
+    Then 복구 PR·main 옮기기 실패처럼 같은 내용이면 멈추고, 최소 HA 를 올렸거나 다른 값이 바뀌었으면 통과한다."""
+    result = _changes_since_tag(runner, at_tag, now, files)
+    if stops:
+        assert result.returncode != 0
+        assert "바뀐 내용이 없습니다" in result.stdout
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_main_move_failure_asks_to_update_hacs_json_too(runner):
