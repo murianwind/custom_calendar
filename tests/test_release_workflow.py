@@ -64,6 +64,7 @@ class StepRunner:
         self.workdir = tmp_path / "repo"
         (self.workdir / MANIFEST).parent.mkdir(parents=True)
         shutil.copy(ROOT / MANIFEST, self.workdir / MANIFEST)
+        shutil.copy(ROOT / "hacs.json", self.workdir / "hacs.json")
         self.runner_temp = tmp_path / "runner_temp"
         self.runner_temp.mkdir()
         self.output = tmp_path / "github_output"
@@ -259,6 +260,15 @@ def _manifest_at_tag_key(prev_tag):
     return f"GET repos/{REPO}/contents/{MANIFEST}?ref={prev_tag}"
 
 
+def _hacs_at_tag_key(prev_tag):
+    return f"GET repos/{REPO}/contents/hacs.json?ref={prev_tag}"
+
+
+def _same_hacs_at_tag(runner, prev_tag):
+    """지난 릴리스의 hacs.json 이 지금과 같다(릴리스가 고치는 homeassistant 말고)."""
+    runner.responses[_hacs_at_tag_key(prev_tag)] = (ROOT / "hacs.json").read_text(encoding="utf-8")
+
+
 def test_release_continues_when_code_changed_since_last_release(runner):
     """Given 지난 릴리스 뒤 manifest 말고 다른 파일이 바뀌었다
     When 바뀐 내용 확인 단계를 실행하면
@@ -274,7 +284,10 @@ def test_release_stops_when_only_manifest_version_changed(runner):
     runner.responses[_compare_key("v1.3.0")] = {"files": [{"filename": MANIFEST}]}
     previous = json.loads((ROOT / MANIFEST).read_text(encoding="utf-8")) | {"version": "1.2.9"}
     runner.responses[_manifest_at_tag_key("v1.3.0")] = json.dumps(previous)
-    assert runner.run("changes", SHA=SHA, PREV_TAG="v1.3.0").returncode != 0
+    _same_hacs_at_tag(runner, "v1.3.0")
+    result = runner.run("changes", SHA=SHA, PREV_TAG="v1.3.0")
+    assert result.returncode != 0
+    assert "바뀐 내용이 없습니다" in result.stdout
 
 
 def test_release_continues_when_other_manifest_fields_changed(runner):
@@ -284,7 +297,9 @@ def test_release_continues_when_other_manifest_fields_changed(runner):
     runner.responses[_compare_key("v1.3.0")] = {"files": [{"filename": MANIFEST}]}
     previous = json.loads((ROOT / MANIFEST).read_text(encoding="utf-8")) | {"requirements": ["x==1"]}
     runner.responses[_manifest_at_tag_key("v1.3.0")] = json.dumps(previous)
-    assert runner.run("changes", SHA=SHA, PREV_TAG="v1.3.0").returncode == 0
+    _same_hacs_at_tag(runner, "v1.3.0")
+    result = runner.run("changes", SHA=SHA, PREV_TAG="v1.3.0")
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_first_release_skips_change_check(runner):
