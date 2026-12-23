@@ -156,6 +156,8 @@ async def test_options_can_be_saved_after_fixing_offset(hass: HomeAssistant, sou
     result = await hass.config_entries.options.async_configure(
         first["flow_id"], {CONF_CAL_ID: [HOME], CONF_OFFSET: "#"}
     )
+    # 저장하면 항목을 다시 불러온다. 끝나기 전에 테스트가 끝나면 남은 타이머로 teardown 이 실패한다.
+    await hass.async_block_till_done()
 
     # Then 설정이 저장된다
     assert result["type"] is FlowResultType.CREATE_ENTRY
