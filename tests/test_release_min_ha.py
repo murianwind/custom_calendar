@@ -31,7 +31,8 @@ def _setup(runner, checks, existing=None):
     """checks: [(검사 이름, 결론, 시험 버전 또는 None)]. 다른 제목의 annotation 도 늘 함께 둔다."""
     runs = []
     for run_id, (name, conclusion, version) in enumerate(checks, start=1):
-        runs.append({"id": run_id, "name": name, "status": "completed", "conclusion": conclusion})
+        status = "in_progress" if conclusion is None else "completed"
+        runs.append({"id": run_id, "name": name, "status": status, "conclusion": conclusion})
         notes = [{"title": "Coverage", "message": "2020.1.0", "annotation_level": "warning"}]
         if version is not None:
             notes.append({"title": "ha-tested-version", "message": version, "annotation_level": "notice"})
@@ -107,25 +108,26 @@ def test_min_version_is_written(runner, checks, existing, expected):
 
 
 @pytest.mark.parametrize(
-    "checks",
+    "checks, hint",
     [
-        [("pytest", "failure", "2026.12.3")],
-        [("validate", "success", "2026.12.3")],
-        [("pytester", "success", "2026.12.3")],
-        [("pytest", "success", None)],
-        [("pytest", "success", "2026.12.0b1")],
+        ([("pytest", "failure", "2026.12.3")], "통과하지 못했습니다"),
+        ([("pytest", None, None)], "아직 끝나지 않았거나"),                        # 테스트 진행 중
+        ([("validate", "success", "2026.12.3")], "통과하지 못했습니다"),
+        ([("pytester", "success", "2026.12.3")], "통과하지 못했습니다"),
+        ([("pytest", "success", None)], "다시 실행"),                              # 통과했지만 기록이 없다
+        ([("pytest", "success", "2026.12.0b1")], "정식판"),
     ],
-    ids=["실패한-검사", "다른-검사", "비슷한-이름", "기록-없음", "시험판만"],
+    ids=["실패한-검사", "진행-중", "다른-검사", "비슷한-이름", "기록-없음", "시험판만"],
 )
-def test_release_stops_without_tested_version(runner, checks):
+def test_release_stops_without_tested_version(runner, checks, hint):
     """Given 성공한 pytest 검사에 쓸 수 있는 시험 버전 기록이 없다 (AC-4)
     When 최소 HA 기록 단계를 실행하면
-    Then 멈추고 hacs.json 과 GITHUB_OUTPUT 을 바꾸지 않는다."""
+    Then 이유에 맞는 안내와 함께 멈추고 hacs.json 과 GITHUB_OUTPUT 을 바꾸지 않는다."""
     path = _setup(runner, checks, "2024.1.0")
     before = path.read_text(encoding="utf-8")
     result = _run(runner)
     assert result.returncode != 0
-    assert "::error::" in result.stdout
+    assert "::error::" in result.stdout and hint in result.stdout, result.stdout
     assert path.read_text(encoding="utf-8") == before
     assert runner.outputs() == {}
 
@@ -166,16 +168,6 @@ def test_version_commit_contains_manifest_and_hacs_json(runner):
         ],
     }
     assert runner.outputs() == {"sha": "c" * 40}
-
-
-def test_pre_release_only_asks_for_a_stable_ha(runner):
-    """Given 성공한 pytest 검사의 기록이 시험판 HA(2026.12.0b1)뿐이다
-    When 최소 HA 기록 단계를 실행하면
-    Then 다시 실행이 아니라 정식판 HA 로 테스트하라고 안내하고 멈춘다."""
-    _setup(runner, [("pytest", "success", "2026.12.0b1")], "2024.1.0")
-    result = _run(runner)
-    assert result.returncode != 0
-    assert "정식판" in result.stdout and "다시 실행" not in result.stdout
 
 
 # ---------- 복구 PR 과 바뀐 내용 확인 ----------
