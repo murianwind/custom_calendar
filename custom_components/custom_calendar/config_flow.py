@@ -2,10 +2,10 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er, selector
-from homeassistant.util import slugify
 from .const import (
     DOMAIN, CONF_CAL_ID, CONF_SEARCH, CONF_OFFSET, 
-    CONF_DAYS, CONF_UNIQUE_ID, DEFAULT_DAYS, DEFAULT_OFFSET, MAX_DAYS, as_cal_id_list
+    CONF_DAYS, CONF_UNIQUE_ID, DEFAULT_DAYS, DEFAULT_OFFSET, MAX_DAYS, as_cal_id_list,
+    entity_id_for_unique_id,
 )
 from .sources import custom_calendar_entity_ids
 
@@ -25,18 +25,13 @@ def _offset_errors(user_input) -> dict[str, str]:
     return {}
 
 
-def _entity_id_for_unique_id(unique_id) -> str:
-    """고유 ID로 만들어질 엔티티 ID (calendar.py와 같은 규칙)."""
-    return f"calendar.{slugify(unique_id)}"
-
-
 def _entity_id_of_entry(hass, entry) -> str:
     """설정 항목이 만든 달력 엔티티 ID. 등록 전이면 고유 ID로 만들어질 ID."""
     for reg_entry in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id):
         if reg_entry.domain == "calendar":
             return reg_entry.entity_id
     config = {**entry.data, **entry.options}
-    return _entity_id_for_unique_id(config.get(CONF_UNIQUE_ID, entry.entry_id))
+    return entity_id_for_unique_id(config.get(CONF_UNIQUE_ID, entry.entry_id))
 
 
 def _unique_id_errors(hass, unique_id) -> dict[str, str]:
@@ -45,7 +40,7 @@ def _unique_id_errors(hass, unique_id) -> dict[str, str]:
     표기만 다른 고유 ID(company_trip과 Company Trip)는 같은 엔티티 ID가 되어, 새 엔티티에
     접미사가 붙는다. 기존 항목의 고유 ID 저장값은 바꾸지 않고 새 입력만 막는다.
     """
-    entity_id = _entity_id_for_unique_id(unique_id)
+    entity_id = entity_id_for_unique_id(unique_id)
     taken = (
         er.async_get(hass).async_get(entity_id) is not None
         or hass.states.get(entity_id) is not None

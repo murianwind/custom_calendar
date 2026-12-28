@@ -1,3 +1,5 @@
+from homeassistant.util import slugify
+
 DOMAIN = "custom_calendar"
 CONF_CAL_ID = "cal_id"
 CONF_SEARCH = "search"
@@ -27,3 +29,8 @@ def as_cal_id_list(value):
     if isinstance(value, str):
         return [value]
     return list(value)
+
+
+def entity_id_for_unique_id(unique_id) -> str:
+    """고유 ID로 만들어질 엔티티 ID. 달력 엔티티와 설정 화면의 중복 검사가 같이 쓴다."""
+    return f"calendar.{slugify(unique_id)}"

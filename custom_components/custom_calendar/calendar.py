@@ -6,11 +6,11 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_track_state_change_event
-from homeassistant.util import dt as dt_util, slugify
+from homeassistant.util import dt as dt_util
 from .const import (
     CONF_CAL_ID, CONF_SEARCH, CONF_OFFSET,
     CONF_DAYS, CONF_UNIQUE_ID, DEFAULT_DAYS, DEFAULT_OFFSET, MAX_DAYS, SIGNAL_REFRESH, TODO_EVENT_DURATION_MINUTES,
-    as_cal_id_list,
+    as_cal_id_list, entity_id_for_unique_id,
 )
 from .sources import is_custom_calendar
 
@@ -40,7 +40,7 @@ class FilteredCalendar(CalendarEntity):
         self._offset_char = data.get(CONF_OFFSET, DEFAULT_OFFSET)
         self._days = min(data.get(CONF_DAYS, DEFAULT_DAYS), MAX_DAYS)
         self._attr_unique_id = data.get(CONF_UNIQUE_ID, entry_id)
-        self.entity_id = f"calendar.{slugify(self._attr_unique_id)}"
+        self.entity_id = entity_id_for_unique_id(self._attr_unique_id)
         
         self._event: CalendarEvent | None = None
         self._offset_reached = False
