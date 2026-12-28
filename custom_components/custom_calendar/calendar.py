@@ -6,12 +6,13 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_track_state_change_event
-from homeassistant.util import dt as dt_util, slugify
+from homeassistant.util import dt as dt_util
 from .const import (
     CONF_CAL_ID, CONF_SEARCH, CONF_OFFSET,
     CONF_DAYS, CONF_UNIQUE_ID, DEFAULT_DAYS, DEFAULT_OFFSET, MAX_DAYS, SIGNAL_REFRESH, TODO_EVENT_DURATION_MINUTES,
     as_cal_id_list,
 )
+from .sources import entity_id_for_unique_id, entity_id_of_entry, loop_sources
 
 _LOGGER = logging.getLogger(__name__)
 SYNC_NOT_COMPLETED = "Sync from server has not completed"
@@ -39,7 +40,8 @@ class FilteredCalendar(CalendarEntity):
         self._offset_char = data.get(CONF_OFFSET, DEFAULT_OFFSET)
         self._days = min(data.get(CONF_DAYS, DEFAULT_DAYS), MAX_DAYS)
         self._attr_unique_id = data.get(CONF_UNIQUE_ID, entry_id)
-        self.entity_id = f"calendar.{slugify(self._attr_unique_id)}"
+        self.entity_id = entity_id_for_unique_id(self._attr_unique_id)
+        self._entry_id = entry_id
         
         self._event: CalendarEvent | None = None
         self._offset_reached = False
@@ -47,6 +49,8 @@ class FilteredCalendar(CalendarEntity):
         self._last_source_events: dict[str, list[CalendarEvent]] = {}
         # 실패 경고를 이미 남긴 원본. 복구되기 전까지 같은 경고를 반복하지 않는다.
         self._warned_sources: set[str] = set()
+        # 순환이라 빼고 읽는다고 이미 경고한 원본. 순환이 풀리기 전까지 반복하지 않는다.
+        self._warned_loops: set[str] = set()
 
     async def async_added_to_hass(self):
         """엔티티가 HA에 추가될 때 실행."""
@@ -129,6 +133,23 @@ class FilteredCalendar(CalendarEntity):
 
     def _matches_search(self, summary):
         return not self._search or self._search in summary.lower()
+
+    def _looping_sources(self) -> set[str]:
+        """조회하면 자기 자신으로 되돌아오는 원본. 새로 발견한 것은 경고를 남긴다.
+
+        설정 화면이 막기 전에 저장한 항목에 남아 있을 수 있다. 다른 항목의 설정이 바뀌면
+        결과가 달라지므로 조회할 때마다 다시 판단한다.
+        """
+        entry = self.hass.config_entries.async_get_entry(self._entry_id)
+        own_entity_id = entity_id_of_entry(self.hass, entry)
+        loops = loop_sources(self.hass, own_entity_id, self._parent_ids, self._entry_id)
+        for parent_id in sorted(loops - self._warned_loops):
+            _LOGGER.warning(
+                "%s: 원본(%s)은 자기 자신으로 돌아오는 순환이라 빼고 읽습니다(그 원본을 거쳐 오던 다른 일정도 빠집니다). 구성 화면에서 원본을 고쳐 주세요.",
+                self.entity_id, parent_id,
+            )
+        self._warned_loops = loops
+        return loops
 
     async def _fetch_calendar_events(self, calendar_id, start, end):
         """calendar.* 원본 하나에서 start~end와 겹치고 검색어에 맞는 일정을 CalendarEvent 리스트로 가져온다."""
@@ -238,12 +259,16 @@ class FilteredCalendar(CalendarEntity):
         start/end는 timezone-aware datetime이다.
 
         - HA에 없는 원본은 실패로 보지 않고 건너뛴다.
+        - 자기 자신으로 되돌아오는 순환 원본은 조회하지 않는다.
         - unavailable/unknown 원본은 조회하지 않고, 오류 값 None으로 실패에 넣는다.
         - 조회 예외는 그 원본 하나의 실패로만 처리해 나머지 원본을 막지 않는다.
         기록(로그)은 하지 않는다. 정기 갱신과 달력 화면이 각자 다르게 기록한다.
         """
         to_query, errors = [], {}
+        loops = self._looping_sources()
         for parent_id, state in self._existing_parent_states():
+            if parent_id in loops:
+                continue
             if state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
                 errors[parent_id] = None
             else:
