@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Custom Calendar 설정",
-        "description": "필터링할 원본(달력 또는 할일 목록)을 선택하세요. (최대 {max_days}일 범위)",
+        "description": "필터링할 원본(달력 또는 할일 목록)을 선택하세요. (최대 {max_days}일 범위) Custom Calendar로 만든 달력은 원본으로 쓸 수 없어 목록에 나오지 않습니다.",
         "data": {
           "cal_id": "원본 선택 (달력/할일 목록, 여러 개 선택 가능)",
           "name": "새 달력 이름",
@@ -16,7 +16,6 @@
     },
     "error": {
       "offset_blank": "오프셋 구분자는 비우거나 공백만 입력할 수 없습니다.",
-      "source_loop": "Custom Calendar는 자기 자신을 원본으로 쓸 수 없습니다(다른 Custom Calendar를 거쳐 돌아오는 경우 포함).",
       "unique_id_taken": "이 고유 ID로 만들어질 엔티티 ID를 이미 다른 엔티티가 쓰고 있습니다. 다른 고유 ID를 입력하세요."
     },
     "abort": {
@@ -27,7 +26,7 @@
     "step": {
       "init": {
         "title": "Custom Calendar 구성",
-        "description": "필터링할 원본(달력 또는 할일 목록)을 선택하세요. (최대 {max_days}일 범위)",
+        "description": "필터링할 원본(달력 또는 할일 목록)을 선택하세요. (최대 {max_days}일 범위) Custom Calendar로 만든 달력은 원본으로 쓸 수 없어 목록에 나오지 않습니다.",
         "data": {
           "cal_id": "원본 선택 (달력/할일 목록, 여러 개 선택 가능)",
           "search": "검색어 (포함된 일정만 표시)",
@@ -37,8 +36,7 @@
       }
     },
     "error": {
-      "offset_blank": "오프셋 구분자는 비우거나 공백만 입력할 수 없습니다.",
-      "source_loop": "Custom Calendar는 자기 자신을 원본으로 쓸 수 없습니다(다른 Custom Calendar를 거쳐 돌아오는 경우 포함)."
+      "offset_blank": "오프셋 구분자는 비우거나 공백만 입력할 수 없습니다."
     }
   },
   "services": {

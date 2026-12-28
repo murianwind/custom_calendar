@@ -1,8 +1,8 @@
-"""Feature: 이미 저장된 순환 원본은 조회하지 않기 (#32)
+"""Feature: Custom Calendar 달력은 원본으로 읽지 않기 (#32)
 
-  설정 화면은 자기 자신으로 돌아오는 원본을 막지만, 그 검사가 생기기 전에 저장한 항목에는
-  자기 자신이나 서로를 원본으로 둔 설정이 남아 있을 수 있다. 그대로 조회하면 calendar.get_events가
-  자기 자신으로 끝없이 되돌아온다. 엔티티는 그런 원본을 빼고 읽으며 경고를 한 번만 남긴다.
+  설정 화면은 Custom Calendar가 만든 달력을 원본으로 받지 않지만, 예전에 저장한 항목에는 자기 자신이나
+  다른 Custom Calendar가 원본으로 남아 있을 수 있다. 그대로 조회하면 calendar.get_events가 자기
+  자신으로 끝없이 되돌아올 수 있다. 엔티티는 그런 원본을 모두 빼고 읽으며 경고를 한 번만 남긴다.
 
   여기서는 가짜 서비스를 쓰지 않는다. 실제 calendar.get_events 경로를 지나야 되돌아오는 호출이 생긴다.
 """
@@ -13,24 +13,25 @@ import pytest
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
 from homeassistant.components.calendar.const import DATA_COMPONENT
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
 from custom_components.custom_calendar.calendar import FilteredCalendar
-from custom_components.custom_calendar.const import CONF_CAL_ID, CONF_OFFSET, DOMAIN
+from custom_components.custom_calendar.const import DOMAIN
 
 from .helpers import given_custom_calendar
 
 HOME = "calendar.home"
 FAMILY = "calendar.family"
 TRIP = "calendar.trip"
-CLUB = "calendar.club"
+HOLIDAY = "calendar.holiday"
 # 되돌아오는 호출이 끝없이 쌓이기 전에 테스트를 실패시키는 한도.
 LOOKUP_LIMIT = 10
 
 
 class HomeCalendar(CalendarEntity):
-    """순환과 무관한 보통 원본 달력. 한 시간 뒤에 '치과' 일정이 있다."""
+    """Custom Calendar가 아닌 보통 원본 달력. 한 시간 뒤에 '치과' 일정이 있다."""
 
     entity_id = HOME
     _attr_name = "Home"
@@ -97,10 +98,10 @@ async def _when_refreshed(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
 
 
-def _loop_warnings(caplog) -> list[str]:
+def _blocked_warnings(caplog) -> list[str]:
     return [
         record.getMessage() for record in caplog.records
-        if record.levelno == logging.WARNING and "순환" in record.getMessage()
+        if record.levelno == logging.WARNING and "원본으로 쓸 수 없어" in record.getMessage()
     ]
 
 
@@ -119,8 +120,32 @@ async def test_saved_self_source_is_not_queried(hass: HomeAssistant, home, looku
     # And 현재 일정도 집 달력의 일정이며, 경고는 어느 원본인지 알려 준다
     await _when_refreshed(hass)
     assert hass.states.get(FAMILY).attributes["message"] == "치과"
-    assert len(_loop_warnings(caplog)) == 1
-    assert FAMILY in _loop_warnings(caplog)[0]
+    assert len(_blocked_warnings(caplog)) == 1
+    assert FAMILY in _blocked_warnings(caplog)[0]
+
+
+async def test_saved_custom_calendar_source_is_not_queried(
+    hass: HomeAssistant, home, lookups, caplog
+) -> None:
+    """Scenario: 순환이 아니어도 다른 Custom Calendar 원본은 읽지 않는다."""
+    # Given trip은 집 달력을, family는 trip만 원본으로 저장해 두었다
+    await given_custom_calendar(hass, [HOME], unique_id="trip")
+    await given_custom_calendar(hass, [TRIP])
+    lookups.clear()
+
+    # When family의 일정을 읽는다
+    summaries = await _when_events_are_requested(hass, FAMILY)
+
+    # Then family는 비어 있고 trip을 조회하지 않으며, 경고를 남긴다
+    assert summaries == []
+    assert lookups == [FAMILY]
+    assert len(_blocked_warnings(caplog)) == 1
+    assert TRIP in _blocked_warnings(caplog)[0]
+    # And 원본이 모두 그런 달력이어도 엔티티는 사용 불가가 아니고 현재 일정만 비어 있다
+    await _when_refreshed(hass)
+    assert hass.states.get(FAMILY).state == "off"
+    # And trip 자신은 그대로 집 달력의 일정을 보여 준다
+    assert await _when_events_are_requested(hass, TRIP) == ["치과"]
 
 
 async def test_saved_mutual_sources_are_not_queried(hass: HomeAssistant, home, lookups) -> None:
@@ -139,41 +164,27 @@ async def test_saved_mutual_sources_are_not_queried(hass: HomeAssistant, home, l
     assert lookups == [FAMILY, TRIP]
 
 
-async def test_events_behind_a_looping_source_are_left_out(hass: HomeAssistant, home, lookups) -> None:
-    """Scenario: 순환 원본을 거쳐 오던 정상 원본의 일정도 함께 빠진다."""
-    # Given family는 trip만, trip은 family와 집 달력을 원본으로 저장해 두었다
-    await given_custom_calendar(hass, [TRIP])
-    await given_custom_calendar(hass, [FAMILY, HOME], unique_id="trip")
+async def test_renamed_custom_calendar_is_not_queried(hass: HomeAssistant, home, lookups) -> None:
+    """Scenario: 엔티티 ID를 바꿔 원본 자리에 들어온 Custom Calendar도 읽지 않는다."""
+    # Given family는 아직 없는 calendar.holiday를 원본으로 저장해 두었고, trip이 있다
+    await given_custom_calendar(hass, [HOME, HOLIDAY])
+    await given_custom_calendar(hass, [HOME], unique_id="trip")
 
-    # When 두 달력의 일정을 읽는다
-    family = await _when_events_are_requested(hass, FAMILY)
-    trip = await _when_events_are_requested(hass, TRIP)
-
-    # Then family는 비어 있고, 집 달력을 직접 고른 trip에는 일정이 나온다
-    assert (family, trip) == ([], ["치과"])
-
-
-async def test_saved_three_step_loop_is_not_queried(hass: HomeAssistant, home, lookups) -> None:
-    """Scenario: 세 항목을 거쳐 돌아오는 순환도 끊는다."""
-    # Given family → trip → club → family 로 저장해 두었다
-    await given_custom_calendar(hass, [TRIP])
-    await given_custom_calendar(hass, [CLUB], unique_id="trip")
-    await given_custom_calendar(hass, [FAMILY], unique_id="club")
+    # When trip의 엔티티 ID를 calendar.holiday로 바꾼 뒤 family의 일정을 읽는다
+    er.async_get(hass).async_update_entity(TRIP, new_entity_id=HOLIDAY)
+    await hass.async_block_till_done()
     lookups.clear()
-
-    # When family의 일정을 읽는다
     summaries = await _when_events_are_requested(hass, FAMILY)
 
-    # Then 순환에 든 원본은 조회하지 않아 일정이 없다
-    assert summaries == []
+    # Then 집 달력의 일정만 나오고, 이름을 바꾼 달력은 조회하지 않는다
+    assert summaries == ["치과"]
     assert lookups == [FAMILY]
-    # And 원본이 순환뿐이어도 엔티티는 사용 불가가 아니고 현재 일정만 비어 있다
-    await _when_refreshed(hass)
-    assert hass.states.get(FAMILY).state == "off"
 
 
-async def test_loop_warning_is_logged_once(hass: HomeAssistant, home, lookups, caplog) -> None:
-    """Scenario: 순환 원본 경고는 갱신과 조회를 되풀이해도 한 번만 남긴다."""
+async def test_blocked_source_warning_is_logged_once(
+    hass: HomeAssistant, home, lookups, caplog
+) -> None:
+    """Scenario: 경고는 갱신과 조회를 되풀이해도 한 번만 남긴다."""
     # Given family는 자기 자신을 원본으로 저장해 두었다
     await given_custom_calendar(hass, [HOME, FAMILY])
 
@@ -183,41 +194,4 @@ async def test_loop_warning_is_logged_once(hass: HomeAssistant, home, lookups, c
         await _when_events_are_requested(hass, FAMILY)
 
     # Then 경고는 한 번뿐이다
-    assert len(_loop_warnings(caplog)) == 1
-
-
-async def test_custom_calendar_source_without_loop_is_queried(
-    hass: HomeAssistant, home, lookups, caplog
-) -> None:
-    """Scenario: 순환이 없는 Custom Calendar 원본은 그대로 읽는다."""
-    # Given trip은 집 달력을, family는 trip을 원본으로 쓴다
-    await given_custom_calendar(hass, [HOME], unique_id="trip")
-    await given_custom_calendar(hass, [TRIP])
-    lookups.clear()
-
-    # When family의 일정을 읽는다
-    summaries = await _when_events_are_requested(hass, FAMILY)
-
-    # Then trip을 거쳐 집 달력의 일정이 나오고 경고는 없다
-    # (조회를 받은 달력은 HA가 이어서 갱신하므로 trip은 두 번 이상 불릴 수 있다)
-    assert summaries == ["치과"]
-    assert lookups[:2] == [FAMILY, TRIP]
-    assert lookups.count(FAMILY) == 1
-    assert _loop_warnings(caplog) == []
-
-
-async def test_source_is_used_again_after_loop_is_removed(
-    hass: HomeAssistant, home, lookups
-) -> None:
-    """Scenario: 상대 항목에서 순환을 풀면 family는 다시 그 원본을 읽는다."""
-    # Given family는 trip을, trip은 family를 원본으로 저장해 두었다
-    await given_custom_calendar(hass, [TRIP])
-    trip = await given_custom_calendar(hass, [FAMILY], unique_id="trip")
-    assert await _when_events_are_requested(hass, FAMILY) == []
-
-    # When trip의 원본을 집 달력으로 바꾼다
-    hass.config_entries.async_update_entry(trip, options={CONF_CAL_ID: [HOME], CONF_OFFSET: "!!"})
-    await hass.async_block_till_done()
-
-    # Then family는 다시 trip을 거쳐 집 달력의 일정을 보여 준다
-    assert await _when_events_are_requested(hass, FAMILY) == ["치과"]
+    assert len(_blocked_warnings(caplog)) == 1

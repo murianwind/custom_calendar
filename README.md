@@ -45,7 +45,7 @@ Custom Calendar creates a dedicated calendar entity that collects only the event
 
 | Field | Description |
 | :--- | :--- |
-| Source(s) | One or more calendars and/or to-do lists to read from. Another Custom Calendar can be a source, but a Custom Calendar cannot read from itself, directly or through another Custom Calendar. If an older entry was saved that way, that source is skipped and a warning is logged. Other events that came through that source are left out as well. |
+| Source(s) | One or more calendars and/or to-do lists to read from. Calendars created by Custom Calendar cannot be used as sources and are not listed. If an entry saved by an earlier version uses one, it is no longer read after the update and a warning is logged; open **Configure** and pick the original calendars or to-do lists. |
 | Name | Display name of the new calendar, for example `Business trips`. |
 | Unique ID | Becomes the entity ID. `company_trip` creates `calendar.company_trip`. An ID that is already in use is rejected, including one that only differs in spelling and becomes the same entity ID (`Company Trip` when `company_trip` exists). |
 | Search keyword | Only items whose title contains it are shown. Empty means all items (clearing it in **Configure** also returns to all items). The same keyword is applied to every selected source. |

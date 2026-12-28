@@ -1,49 +1,23 @@
-"""Custom Calendar가 다른 Custom Calendar를 원본으로 쓸 때의 규칙.
+"""Custom Calendar가 만든 달력은 원본으로 쓰지 않는다.
 
-설정 화면(config_flow.py)과 엔티티(calendar.py)가 같은 규칙으로 순환을 판단한다.
+Custom Calendar끼리 원본으로 이으면 조회가 자기 자신으로 끝없이 되돌아올 수 있다.
+설정 화면(config_flow.py)과 엔티티(calendar.py)가 같은 기준으로 판단한다.
+엔티티 ID를 바꿔도 잡히도록 엔티티 레지스트리의 통합(platform)으로 구분한다.
 """
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from homeassistant.util import slugify
 
-from .const import CONF_CAL_ID, CONF_UNIQUE_ID, DOMAIN, as_cal_id_list
-
-
-def entity_id_for_unique_id(unique_id) -> str:
-    """고유 ID로 만들어질 엔티티 ID."""
-    return f"calendar.{slugify(unique_id)}"
+from .const import DOMAIN
 
 
-def entity_id_of_entry(hass: HomeAssistant, entry) -> str:
-    """설정 항목이 만든 달력 엔티티 ID. 등록 전이면 고유 ID로 만들어질 ID."""
-    for reg_entry in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id):
-        if reg_entry.domain == "calendar":
-            return reg_entry.entity_id
-    config = {**entry.data, **entry.options}
-    return entity_id_for_unique_id(config.get(CONF_UNIQUE_ID, entry.entry_id))
+def is_custom_calendar(hass: HomeAssistant, entity_id: str) -> bool:
+    """entity_id가 Custom Calendar가 만든 달력인지."""
+    entry = er.async_get(hass).async_get(entity_id)
+    return entry is not None and entry.platform == DOMAIN
 
 
-def loop_sources(hass: HomeAssistant, own_entity_id, selected, own_entry_id=None) -> set[str]:
-    """selected 중 따라가면 own_entity_id로 돌아오는 원본(직접이든 다른 Custom Calendar를 거쳐서든).
-
-    이런 원본을 조회하면 조회가 끝없이 반복된다. 다른 Custom Calendar의 원본은 저장된 설정으로
-    따라가고, 지금 판단하는 항목(own_entry_id)의 저장값은 쓰지 않고 selected를 본다.
-    """
-    graph = {
-        entity_id_of_entry(hass, entry): as_cal_id_list({**entry.data, **entry.options}.get(CONF_CAL_ID))
-        for entry in hass.config_entries.async_entries(DOMAIN)
-        if entry.entry_id != own_entry_id
-    }
-
-    def leads_back(source) -> bool:
-        pending, visited = [source], set()
-        while pending:
-            entity_id = pending.pop()
-            if entity_id == own_entity_id:
-                return True
-            if entity_id not in visited:
-                visited.add(entity_id)
-                pending.extend(graph.get(entity_id, []))
-        return False
-
-    return {source for source in as_cal_id_list(selected) if leads_back(source)}
+def custom_calendar_entity_ids(hass: HomeAssistant) -> list[str]:
+    """Custom Calendar가 만든 모든 달력의 현재 엔티티 ID."""
+    return sorted(
+        entry.entity_id for entry in er.async_get(hass).entities.values() if entry.platform == DOMAIN
+    )

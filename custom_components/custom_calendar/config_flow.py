@@ -4,12 +4,12 @@ from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er, selector
 from .const import (
     DOMAIN, CONF_CAL_ID, CONF_SEARCH, CONF_OFFSET, 
-    CONF_DAYS, CONF_UNIQUE_ID, DEFAULT_DAYS, DEFAULT_OFFSET, MAX_DAYS, as_cal_id_list
+    CONF_DAYS, CONF_UNIQUE_ID, DEFAULT_DAYS, DEFAULT_OFFSET, MAX_DAYS, as_cal_id_list,
+    entity_id_for_unique_id,
 )
-from .sources import entity_id_for_unique_id, entity_id_of_entry, loop_sources
+from .sources import custom_calendar_entity_ids
 
 ERROR_OFFSET_BLANK = "offset_blank"
-ERROR_SOURCE_LOOP = "source_loop"
 ERROR_UNIQUE_ID_TAKEN = "unique_id_taken"
 
 
@@ -25,11 +25,13 @@ def _offset_errors(user_input) -> dict[str, str]:
     return {}
 
 
-def _source_loop_errors(hass, own_entity_id, selected, own_entry_id=None) -> dict[str, str]:
-    """고른 원본을 따라가다 자기 자신으로 돌아오면 폼 오류."""
-    if loop_sources(hass, own_entity_id, selected, own_entry_id):
-        return {CONF_CAL_ID: ERROR_SOURCE_LOOP}
-    return {}
+def _entity_id_of_entry(hass, entry) -> str:
+    """설정 항목이 만든 달력 엔티티 ID. 등록 전이면 고유 ID로 만들어질 ID."""
+    for reg_entry in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id):
+        if reg_entry.domain == "calendar":
+            return reg_entry.entity_id
+    config = {**entry.data, **entry.options}
+    return entity_id_for_unique_id(config.get(CONF_UNIQUE_ID, entry.entry_id))
 
 
 def _unique_id_errors(hass, unique_id) -> dict[str, str]:
@@ -43,7 +45,7 @@ def _unique_id_errors(hass, unique_id) -> dict[str, str]:
         er.async_get(hass).async_get(entity_id) is not None
         or hass.states.get(entity_id) is not None
         or any(
-            entity_id_of_entry(hass, entry) == entity_id
+            _entity_id_of_entry(hass, entry) == entity_id
             for entry in hass.config_entries.async_entries(DOMAIN)
         )
     )
@@ -62,15 +64,16 @@ class CustomCalendarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 # 동일한 고유 ID로 이미 등록된 항목이 있으면 중복 생성을 막는다.
                 await self.async_set_unique_id(user_input[CONF_UNIQUE_ID])
                 self._abort_if_unique_id_configured()
-                errors = _unique_id_errors(self.hass, user_input[CONF_UNIQUE_ID]) or _source_loop_errors(
-                    self.hass, entity_id_for_unique_id(user_input[CONF_UNIQUE_ID]), user_input[CONF_CAL_ID]
-                )
+                errors = _unique_id_errors(self.hass, user_input[CONF_UNIQUE_ID])
             if not errors:
                 return self.async_create_entry(title=user_input["name"], data=user_input)
 
         data_schema = vol.Schema({
             vol.Required(CONF_CAL_ID): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain=["calendar", "todo"], multiple=True)
+                selector.EntitySelectorConfig(
+                    domain=["calendar", "todo"], multiple=True,
+                    exclude_entities=custom_calendar_entity_ids(self.hass),
+                )
             ),
             vol.Required("name"): str,
             vol.Required(CONF_UNIQUE_ID): str,
@@ -108,15 +111,12 @@ class CustomCalendarOptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_init(self, user_input=None):
         errors = {}
-        own_entity_id = entity_id_of_entry(self.hass, self._entry)
         if user_input is not None:
             # HA 화면은 비운 선택 입력란의 키를 빼고 보낸다. 검색어를 지웠으면 빈 검색어(모든 항목)로
             # 저장해야 data의 옛 검색어가 병합에서 되살아나지 않는다. 오프셋을 지웠으면 빈 값으로 보고
             # 오류를 보여 준다.
             user_input = {CONF_SEARCH: "", CONF_OFFSET: "", **user_input}
-            errors = _offset_errors(user_input) or _source_loop_errors(
-                self.hass, own_entity_id, user_input[CONF_CAL_ID], self._entry.entry_id
-            )
+            errors = _offset_errors(user_input)
             if not errors:
                 # 수정된 내용을 저장
                 return self.async_create_entry(title="", data=user_input)
@@ -124,10 +124,11 @@ class CustomCalendarOptionsFlowHandler(config_entries.OptionsFlow):
         # 기존 설정값(data)과 수정값(options) 병합 (self._entry 사용)
         options = {**self._entry.data, **self._entry.options}
         # 1.0.x에서 넘어온 문자열 cal_id도 다중 선택 UI에 맞게 리스트로 변환.
-        # 예전에 자기 자신을 원본으로 저장했으면 선택기가 제외하는 값이라 그대로 채우면 제출이
-        # 거절되므로 빼고 채운다. 남는 원본이 없으면 기본값 없이 두어 화면에서 새로 고르게 한다.
+        # 예전에 Custom Calendar 달력(자기 자신 포함)을 원본으로 저장했으면 선택기가 제외하는 값이라
+        # 그대로 채우면 제출이 거절되므로 빼고 채운다. 남는 원본이 없으면 기본값 없이 두어 새로 고르게 한다.
+        excluded = custom_calendar_entity_ids(self.hass)
         current_cal_ids = [
-            cal_id for cal_id in as_cal_id_list(options.get(CONF_CAL_ID)) if cal_id != own_entity_id
+            cal_id for cal_id in as_cal_id_list(options.get(CONF_CAL_ID)) if cal_id not in excluded
         ]
         cal_id_key = (
             vol.Required(CONF_CAL_ID, default=current_cal_ids) if current_cal_ids else vol.Required(CONF_CAL_ID)
@@ -138,7 +139,7 @@ class CustomCalendarOptionsFlowHandler(config_entries.OptionsFlow):
         data_schema = vol.Schema({
             cal_id_key: selector.EntitySelector(
                 selector.EntitySelectorConfig(
-                    domain=["calendar", "todo"], multiple=True, exclude_entities=[own_entity_id]
+                    domain=["calendar", "todo"], multiple=True, exclude_entities=excluded
                 )
             ),
             vol.Optional(CONF_SEARCH): str,
