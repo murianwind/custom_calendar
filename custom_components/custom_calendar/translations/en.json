@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Set up Custom Calendar",
-        "description": "Select the source(s) to filter — calendars or to-do lists. (Up to {max_days} days ahead)",
+        "description": "Select the source(s) to filter — calendars or to-do lists. (Up to {max_days} days ahead) Calendars created by Custom Calendar cannot be sources and are not listed.",
         "data": {
           "cal_id": "Source(s) — calendars or to-do lists (multiple selectable)",
           "name": "New calendar name",
@@ -16,7 +16,6 @@
     },
     "error": {
       "offset_blank": "The offset marker cannot be empty or only spaces.",
-      "source_loop": "A Custom Calendar cannot use itself as a source, directly or through another Custom Calendar.",
       "unique_id_taken": "This Unique ID becomes an entity ID that is already in use. Choose another Unique ID."
     },
     "abort": {
@@ -27,7 +26,7 @@
     "step": {
       "init": {
         "title": "Configure Custom Calendar",
-        "description": "Select the source(s) to filter — calendars or to-do lists. (Up to {max_days} days ahead)",
+        "description": "Select the source(s) to filter — calendars or to-do lists. (Up to {max_days} days ahead) Calendars created by Custom Calendar cannot be sources and are not listed.",
         "data": {
           "cal_id": "Source(s) — calendars or to-do lists (multiple selectable)",
           "search": "Search keyword (only matching events are shown)",
@@ -37,8 +36,7 @@
       }
     },
     "error": {
-      "offset_blank": "The offset marker cannot be empty or only spaces.",
-      "source_loop": "A Custom Calendar cannot use itself as a source, directly or through another Custom Calendar."
+      "offset_blank": "The offset marker cannot be empty or only spaces."
     }
   },
   "services": {
