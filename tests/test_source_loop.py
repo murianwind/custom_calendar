@@ -139,6 +139,20 @@ async def test_saved_mutual_sources_are_not_queried(hass: HomeAssistant, home, l
     assert lookups == [FAMILY, TRIP]
 
 
+async def test_events_behind_a_looping_source_are_left_out(hass: HomeAssistant, home, lookups) -> None:
+    """Scenario: 순환 원본을 거쳐 오던 정상 원본의 일정도 함께 빠진다."""
+    # Given family는 trip만, trip은 family와 집 달력을 원본으로 저장해 두었다
+    await given_custom_calendar(hass, [TRIP])
+    await given_custom_calendar(hass, [FAMILY, HOME], unique_id="trip")
+
+    # When 두 달력의 일정을 읽는다
+    family = await _when_events_are_requested(hass, FAMILY)
+    trip = await _when_events_are_requested(hass, TRIP)
+
+    # Then family는 비어 있고, 집 달력을 직접 고른 trip에는 일정이 나온다
+    assert (family, trip) == ([], ["치과"])
+
+
 async def test_saved_three_step_loop_is_not_queried(hass: HomeAssistant, home, lookups) -> None:
     """Scenario: 세 항목을 거쳐 돌아오는 순환도 끊는다."""
     # Given family → trip → club → family 로 저장해 두었다

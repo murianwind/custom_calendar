@@ -145,7 +145,7 @@ class FilteredCalendar(CalendarEntity):
         loops = loop_sources(self.hass, own_entity_id, self._parent_ids, self._entry_id)
         for parent_id in sorted(loops - self._warned_loops):
             _LOGGER.warning(
-                "%s: 원본(%s)은 자기 자신으로 돌아오는 순환이라 빼고 읽습니다. 구성 화면에서 원본을 고쳐 주세요.",
+                "%s: 원본(%s)은 자기 자신으로 돌아오는 순환이라 빼고 읽습니다(그 원본을 거쳐 오던 다른 일정도 빠집니다). 구성 화면에서 원본을 고쳐 주세요.",
                 self.entity_id, parent_id,
             )
         self._warned_loops = loops
