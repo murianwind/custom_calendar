@@ -51,11 +51,18 @@ class HomeCalendar(CalendarEntity):
 
 
 @pytest.fixture
-async def home(hass: HomeAssistant) -> None:
+async def home(hass: HomeAssistant):
     """실제 calendar 통합에 보통 원본 달력 하나를 올린다."""
     assert await async_setup_component(hass, "calendar", {})
     assert await async_setup_component(hass, "todo", {})
-    await hass.data[DATA_COMPONENT].async_add_entities([HomeCalendar()])
+    entity = HomeCalendar()
+    await hass.data[DATA_COMPONENT].async_add_entities([entity])
+    await hass.async_block_till_done()
+    yield
+    # 실제 달력 엔티티는 일정 시작 시각에 타이머를 걸어 둔다. 남지 않게 모두 내린다.
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        await hass.config_entries.async_unload(entry.entry_id)
+    await entity.async_remove()
     await hass.async_block_till_done()
 
 
@@ -178,8 +185,10 @@ async def test_custom_calendar_source_without_loop_is_queried(
     summaries = await _when_events_are_requested(hass, FAMILY)
 
     # Then trip을 거쳐 집 달력의 일정이 나오고 경고는 없다
+    # (조회를 받은 달력은 HA가 이어서 갱신하므로 trip은 두 번 이상 불릴 수 있다)
     assert summaries == ["치과"]
-    assert lookups == [FAMILY, TRIP]
+    assert lookups[:2] == [FAMILY, TRIP]
+    assert lookups.count(FAMILY) == 1
     assert _loop_warnings(caplog) == []
 
 

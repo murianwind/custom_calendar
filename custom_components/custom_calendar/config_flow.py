@@ -2,11 +2,11 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er, selector
-from homeassistant.util import slugify
 from .const import (
     DOMAIN, CONF_CAL_ID, CONF_SEARCH, CONF_OFFSET, 
     CONF_DAYS, CONF_UNIQUE_ID, DEFAULT_DAYS, DEFAULT_OFFSET, MAX_DAYS, as_cal_id_list
 )
+from .sources import entity_id_for_unique_id, entity_id_of_entry, loop_sources
 
 ERROR_OFFSET_BLANK = "offset_blank"
 ERROR_SOURCE_LOOP = "source_loop"
@@ -25,39 +25,10 @@ def _offset_errors(user_input) -> dict[str, str]:
     return {}
 
 
-def _entity_id_for_unique_id(unique_id) -> str:
-    """고유 ID로 만들어질 엔티티 ID (calendar.py와 같은 규칙)."""
-    return f"calendar.{slugify(unique_id)}"
-
-
-def _entity_id_of_entry(hass, entry) -> str:
-    """설정 항목이 만든 달력 엔티티 ID. 등록 전이면 고유 ID로 만들어질 ID."""
-    for reg_entry in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id):
-        if reg_entry.domain == "calendar":
-            return reg_entry.entity_id
-    config = {**entry.data, **entry.options}
-    return _entity_id_for_unique_id(config.get(CONF_UNIQUE_ID, entry.entry_id))
-
-
 def _source_loop_errors(hass, own_entity_id, selected, own_entry_id=None) -> dict[str, str]:
-    """고른 원본을 따라가다 자기 자신으로 돌아오면(직접이든 다른 Custom Calendar를 거쳐서든) 폼 오류.
-
-    자기 자신이 원본이면 조회가 끝없이 반복된다. 다른 Custom Calendar의 원본은 저장된 설정으로
-    따라가고, 지금 고치는 항목(own_entry_id)은 새로 고른 원본(selected)으로 본다.
-    """
-    graph = {
-        _entity_id_of_entry(hass, entry): as_cal_id_list({**entry.data, **entry.options}.get(CONF_CAL_ID))
-        for entry in hass.config_entries.async_entries(DOMAIN)
-        if entry.entry_id != own_entry_id
-    }
-    pending, visited = list(as_cal_id_list(selected)), set()
-    while pending:
-        entity_id = pending.pop()
-        if entity_id == own_entity_id:
-            return {CONF_CAL_ID: ERROR_SOURCE_LOOP}
-        if entity_id not in visited:
-            visited.add(entity_id)
-            pending.extend(graph.get(entity_id, []))
+    """고른 원본을 따라가다 자기 자신으로 돌아오면 폼 오류."""
+    if loop_sources(hass, own_entity_id, selected, own_entry_id):
+        return {CONF_CAL_ID: ERROR_SOURCE_LOOP}
     return {}
 
 
@@ -67,12 +38,12 @@ def _unique_id_errors(hass, unique_id) -> dict[str, str]:
     표기만 다른 고유 ID(company_trip과 Company Trip)는 같은 엔티티 ID가 되어, 새 엔티티에
     접미사가 붙는다. 기존 항목의 고유 ID 저장값은 바꾸지 않고 새 입력만 막는다.
     """
-    entity_id = _entity_id_for_unique_id(unique_id)
+    entity_id = entity_id_for_unique_id(unique_id)
     taken = (
         er.async_get(hass).async_get(entity_id) is not None
         or hass.states.get(entity_id) is not None
         or any(
-            _entity_id_of_entry(hass, entry) == entity_id
+            entity_id_of_entry(hass, entry) == entity_id
             for entry in hass.config_entries.async_entries(DOMAIN)
         )
     )
@@ -92,7 +63,7 @@ class CustomCalendarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 await self.async_set_unique_id(user_input[CONF_UNIQUE_ID])
                 self._abort_if_unique_id_configured()
                 errors = _unique_id_errors(self.hass, user_input[CONF_UNIQUE_ID]) or _source_loop_errors(
-                    self.hass, _entity_id_for_unique_id(user_input[CONF_UNIQUE_ID]), user_input[CONF_CAL_ID]
+                    self.hass, entity_id_for_unique_id(user_input[CONF_UNIQUE_ID]), user_input[CONF_CAL_ID]
                 )
             if not errors:
                 return self.async_create_entry(title=user_input["name"], data=user_input)
@@ -137,7 +108,7 @@ class CustomCalendarOptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_init(self, user_input=None):
         errors = {}
-        own_entity_id = _entity_id_of_entry(self.hass, self._entry)
+        own_entity_id = entity_id_of_entry(self.hass, self._entry)
         if user_input is not None:
             # HA 화면은 비운 선택 입력란의 키를 빼고 보낸다. 검색어를 지웠으면 빈 검색어(모든 항목)로
             # 저장해야 data의 옛 검색어가 병합에서 되살아나지 않는다. 오프셋을 지웠으면 빈 값으로 보고
