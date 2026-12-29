@@ -95,3 +95,20 @@ def test_internal_anchor_links_point_to_existing_headings():
         anchors = {_anchor(title) for _, title in _headings(text)}
         for target in re.findall(r"\]\(#([^)]+)\)", text):
             assert target in anchors, f"{readme.name}: 앵커 #{target} 에 맞는 제목이 없습니다"
+
+
+def _hacs_install_section(path):
+    """설치 방법의 HACS 소제목부터 다음 제목 전까지."""
+    match = re.search(r"^### [^\n]*HACS[^\n]*\n(.*?)(?=^#{1,6} )", _read(path), flags=re.MULTILINE | re.DOTALL)
+    assert match, f"{path.name}: HACS 설치 절이 없습니다"
+    return match.group(1)
+
+
+def test_hacs_install_starts_by_searching_the_default_catalog():
+    """HACS 기본 목록에 있으므로 사용자 지정 저장소를 추가하지 않고 검색해서 설치한다."""
+    for readme in (EN, KO):
+        section = _hacs_install_section(readme)
+        first_step = re.search(r"^1\. (.+)$", section, flags=re.MULTILINE).group(1)
+        assert "HACS" in first_step and "`Custom Calendar`" in first_step, readme.name
+        assert "Download" in section, readme.name
+        assert "Custom repositories" not in section, readme.name

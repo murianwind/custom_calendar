@@ -26,10 +26,9 @@ Custom Calendar creates a dedicated calendar entity that collects only the event
 
 ### Option 1: HACS (recommended)
 
-1. Open **HACS > Integrations**, open the top-right menu and choose **Custom repositories**.
-2. Enter `https://github.com/murianwind/custom_calendar` as the repository and select `Integration` as the category.
-3. Find `Custom Calendar` in the list and install it.
-4. **Restart** Home Assistant.
+1. Open **HACS** from the sidebar and search for `Custom Calendar`.
+2. Select it to open its page, then select **Download**.
+3. **Restart** Home Assistant.
 
 ### Option 2: Manual
 

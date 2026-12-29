@@ -26,10 +26,9 @@ Home Assistant에 있는 **캘린더**와 **할일 목록**에서 원하는 항�
 
 ### 방법 1: HACS (권장)
 
-1. **HACS > Integrations**에서 우측 상단 메뉴를 열고 **Custom repositories**를 선택합니다.
-2. 저장소 URL `https://github.com/murianwind/custom_calendar`를 입력하고 Category를 `Integration`으로 선택해 추가합니다.
-3. 목록에서 `Custom Calendar`를 찾아 설치합니다.
-4. Home Assistant를 **재시작**합니다.
+1. 사이드바에서 **HACS**를 열고 `Custom Calendar`를 검색합니다.
+2. 검색 결과를 눌러 저장소 화면을 연 뒤 **다운로드(Download)**를 누릅니다.
+3. Home Assistant를 **재시작**합니다.
 
 ### 방법 2: 수동 설치
 
