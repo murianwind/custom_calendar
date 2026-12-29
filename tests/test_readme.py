@@ -112,3 +112,10 @@ def test_hacs_install_starts_by_searching_the_default_catalog():
         assert "HACS" in first_step and "`Custom Calendar`" in first_step, readme.name
         assert "Download" in section, readme.name
         assert "Custom repositories" not in section, readme.name
+
+
+def test_hacs_badge_says_default():
+    """HACS 기본 목록에 있으므로 배지가 사용자 지정 저장소(Custom)로 읽히면 안 된다."""
+    for readme in (EN, KO):
+        badge = re.search(r"\[!\[hacs_badge\]\(([^)]+)\)", _read(readme)).group(1)
+        assert "HACS-Default" in badge, readme.name

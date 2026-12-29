@@ -1,6 +1,6 @@
 # Custom Calendar for Home Assistant
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
+[![hacs_badge](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/hacs/integration)
 ![Validate with hassfest](https://github.com/murianwind/custom_calendar/workflows/Validate%20with%20hassfest/badge.svg)
 ![HACS Validation](https://github.com/murianwind/custom_calendar/workflows/Validate/badge.svg)
 ![Tests](https://github.com/murianwind/custom_calendar/workflows/Tests/badge.svg)
