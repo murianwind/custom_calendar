@@ -12,6 +12,8 @@ name: Release
 #   시험한 HA 버전의 그 달 .0이다(2026.12.3 → 2026.12.0). 이미 더 높은 값이 있으면 그대로 둔다.
 #   테스트 검사에 시험한 버전 기록이 없으면 아무것도 바꾸지 않고 멈춘다(테스트를 다시 실행하면 기록이 생긴다).
 #   (릴리스 시점에는 버전 커밋의 CI 결과가 없으므로, 검사는 버전을 올리기 전 커밋으로 확인한다)
+# - 설치용 zip(통합 폴더 안의 내용물)을 릴리스를 만드는 같은 명령으로 첨부한다. 마켓플레이스가 이 zip 을 내려받아
+#   설치하므로 다운로드 수가 집계된다. zip 을 만들지 못하면 릴리스를 만들지 않는다.
 # - 버전 커밋은 실행한 커밋 위에 만들고, 릴리스(태그)를 그 커밋에 만든 뒤 마지막에 main 을 빨리 감기로만 옮긴다.
 #   릴리스가 실패하면 main 은 그대로라 다시 실행하면 된다. 실행 중에 main 이 바뀌었으면 릴리스 전에 멈춘다.
 # - 이 저장소의 main 에는 보호 규칙이 없어서 모든 단계를 워크플로 기본 토큰으로 한다(저장소 시크릿 필요 없음).
@@ -54,6 +56,8 @@ env:
   # 시험한 HA 버전을 남기는 테스트 검사 이름. 매트릭스로 바꾸면 "pytest (값)" 도 함께 읽는다.
   TEST_CHECKS: "pytest"
   HACS_JSON: hacs.json
+  # 릴리스에 첨부하는 설치용 zip 이름. hacs.json 의 filename 과 같아야 한다(tests 가 확인).
+  ASSET: custom_calendar.zip
 
 defaults:
   run:
@@ -273,6 +277,14 @@ jobs:
           commit="$(gh api -X POST "repos/$GITHUB_REPOSITORY/git/commits" --input "$RUNNER_TEMP/commit.json" --jq '.sha')"
           echo "sha=$commit" >> "$GITHUB_OUTPUT"
 
+      - name: 설치용 zip 만들기
+        id: package
+        run: |
+          # 마켓플레이스는 이 zip 을 custom_components/<도메인>/ 에 바로 풀므로, 통합 폴더 안의 내용물을 최상위에 담는다.
+          # 버전을 올린 작업 공간을 묶으므로 zip 의 manifest.json 버전이 태그와 같다.
+          cd "$(dirname "$MANIFEST")"
+          zip -q -r "$RUNNER_TEMP/$ASSET" . -x '*__pycache__*' '*.pyc'
+
       - name: main이 실행한 커밋 그대로인지 확인
         id: main_unchanged
         env:
@@ -303,7 +315,7 @@ jobs:
           # 본문: 영문, 빈 줄, 구분선, 빈 줄, 한글 (v1.3.0 릴리스와 같은 모양)
           notes_file="$RUNNER_TEMP/release-notes.md"
           printf '%s\n\n-----\n\n%s\n' "$NOTES_EN" "$NOTES_KO" > "$notes_file"
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TARGET" --title "$title" --notes-file "$notes_file"
+          gh release create "$TAG" "$RUNNER_TEMP/$ASSET" --repo "$GITHUB_REPOSITORY" --target "$TARGET" --title "$title" --notes-file "$notes_file"
           echo "릴리스 $TAG 를 만들었습니다: $(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: main을 버전 커밋으로 옮기기

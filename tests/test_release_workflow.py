@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -422,6 +423,90 @@ def test_release_title_is_version_only_without_title(runner):
     result = runner.run("release", TAG="v1.3.1", TARGET="b" * 40, TITLE_SUFFIX="", NOTES_EN="en", NOTES_KO="ko")
     assert result.returncode == 0, result.stderr
     assert _arg(_release_call(runner), "--title") == "v1.3.1"
+
+
+# ---------- 설치용 zip ----------
+
+COMPONENT = ROOT / "custom_components" / "custom_calendar"
+ASSET = "custom_calendar.zip"
+
+
+def _copy_component(runner):
+    """통합 폴더 전체와, zip 에 들어가면 안 되는 캐시 파일을 작업 공간에 둔다."""
+    target = runner.workdir / "custom_components" / "custom_calendar"
+    shutil.copytree(COMPONENT, target, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+    (target / "__pycache__").mkdir()
+    (target / "__pycache__" / "calendar.cpython-314.pyc").write_bytes(b"cache")
+    (target / "stray.pyc").write_bytes(b"cache")
+    return target
+
+
+def _package(runner):
+    result = runner.run("package")
+    assert result.returncode == 0, result.stdout + result.stderr
+    return runner.runner_temp / ASSET
+
+
+def test_release_attaches_the_zip(runner):
+    """Given 설치용 zip 을 만들었다
+    When 릴리스를 만들면
+    Then 릴리스를 만드는 같은 명령으로 custom_calendar.zip 을 첨부한다."""
+    _copy_component(runner)
+    archive = _package(runner)
+    result = runner.run("release", TAG="v1.3.1", TARGET="b" * 40, TITLE_SUFFIX="", NOTES_EN="en", NOTES_KO="ko")
+    assert result.returncode == 0, result.stderr
+    assert _release_call(runner)["args"][:2] == ["v1.3.1", str(archive)]
+    assert archive.is_file()
+
+
+def test_zip_holds_the_integration_files_at_the_top_level(runner):
+    """Given 캐시 파일이 섞인 통합 폴더
+    When 설치용 zip 을 만들면
+    Then 통합 파일이 zip 최상위에 있고, custom_components 경로와 캐시 파일은 없다."""
+    _copy_component(runner)
+    with zipfile.ZipFile(_package(runner)) as archive:
+        names = {name for name in archive.namelist() if not name.endswith("/")}
+    expected = {
+        path.relative_to(COMPONENT).as_posix()
+        for path in COMPONENT.rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
+    }
+    assert {"manifest.json", "__init__.py"} <= names
+    assert names == expected
+
+
+def test_zip_manifest_version_is_the_release_version(runner):
+    """Given manifest 버전을 새 버전으로 올렸다
+    When 설치용 zip 을 만들면
+    Then zip 안의 manifest.json 버전이 릴리스 버전과 같다."""
+    _copy_component(runner)
+    runner.set_manifest_version("1.3.0")
+    assert runner.run("bump", OLD_VERSION="1.3.0", VERSION="1.3.1").returncode == 0
+    with zipfile.ZipFile(_package(runner)) as archive:
+        assert json.loads(archive.read("manifest.json"))["version"] == "1.3.1"
+
+
+def test_zip_failure_stops_before_the_release(runner):
+    """Given zip 에 담을 파일이 없다
+    When 설치용 zip 만들기 단계를 실행하면
+    Then 실패하고, 그 뒤의 릴리스 단계는 앞 단계가 실패하면 실행되지 않는다."""
+    component = runner.workdir / "custom_components" / "custom_calendar"
+    (component / "manifest.json").unlink()
+    assert runner.run("package").returncode != 0
+    ids = [step.get("id") for step in _job()["steps"]]
+    assert ids.index("commit") < ids.index("package") < ids.index("release")
+    assert "if" not in _step("release") and "continue-on-error" not in _step("package")
+
+
+def test_hacs_json_installs_the_attached_zip():
+    """Given hacs.json
+    When 설치 설정을 읽으면
+    Then 워크플로가 첨부하는 zip 을 설치하고, zip 이 없는 기본 브랜치는 고를 수 없게 숨긴다."""
+    hacs = json.loads((ROOT / "hacs.json").read_text(encoding="utf-8"))
+    assert _workflow()["env"]["ASSET"] == ASSET
+    assert hacs["zip_release"] is True
+    assert hacs["filename"] == ASSET
+    assert hacs["hide_default_branch"] is True
 
 
 # ---------- main 옮기기 ----------
